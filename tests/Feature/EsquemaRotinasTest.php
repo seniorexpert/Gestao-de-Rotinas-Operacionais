@@ -103,12 +103,12 @@ class EsquemaRotinasTest extends TestCase
         $this->assertDatabaseHas('tarefas', [
             'tarefa' => 'A Organização dos Quartos e as Áreas Comuns',
             'tempo_realizar_tarefa' => '00:01:30',
-            'id_ferramenta' => $ferramenta,
             'descricao' => "Recolher os Materiais de Limpeza.\nOs Responsáveis Devem Consultar https://exemplo.test/Guia/AbC e Avisar às Equipes por plantao@example.test",
             'status' => true,
             'icone' => '📋',
             'cor_icone' => 'original',
         ]);
+        $this->assertDatabaseHas('tarefas_ferramentas', ['id_tarefa' => DB::table('tarefas')->value('id_tarefa'), 'id_ferramenta' => $ferramenta]);
     }
 
     #[TestWith(['rotinas.store'])]
@@ -126,6 +126,7 @@ class EsquemaRotinasTest extends TestCase
             'id_empresa' => $empresa,
             'colaborador_id' => $responsavel->getKey(),
             'status_rotina' => 'Inativa',
+            'observacao_geral' => 'avisar A equipe',
             'tarefas_json' => json_encode([[
                 'dias' => 'Segunda-feira',
                 'horario' => '08:30',
@@ -143,10 +144,55 @@ class EsquemaRotinasTest extends TestCase
             'id_tarefa' => $catalogo['tarefa'], 'id_local' => $catalogo['local'],
             'local' => 'Sala de estar', 'horario' => '08:30:00', 'status' => $emergencial, 'auxilio' => true,
             'obs' => 'Checar a Iluminação',
+            'observacao_geral' => $emergencial ? null : 'Avisar a Equipe',
             'tipo_rotina' => $emergencial ? ExecucoesDiarias::TIPO_EMERGENCIAL : ExecucoesDiarias::TIPO_DIARIA,
         ]);
         $this->assertDatabaseHas('rotina_auxiliares', ['id_rotina' => $idRotina, 'id_usuario' => $auxiliar->getKey()]);
         $this->assertDatabaseHas('logs_auditoria', ['tabela' => 'rotinas', 'registro_id' => (string) $idRotina]);
+    }
+
+    public function test_observacao_geral_da_rotina_e_curta_e_pode_ser_atualizada_em_todo_o_grupo(): void
+    {
+        $empresa = $this->empresa('Unidade Centro');
+        $responsavel = $this->usuario('Ana Exemplo', $empresa);
+        $catalogo = $this->catalogo($empresa);
+        $tarefa = [
+            'dias' => 'Todos os dias', 'id_tarefa' => $catalogo['tarefa'], 'id_local' => $catalogo['local'], 'auxilio' => 'Não',
+        ];
+        $cadastro = [
+            'id_empresa' => $empresa, 'colaborador_id' => $responsavel->getKey(), 'status_rotina' => 'Inativa',
+            'tarefas_json' => json_encode([$tarefa + ['horario' => '08:00'], $tarefa + ['horario' => '09:00']], JSON_THROW_ON_ERROR),
+        ];
+        $this->actingAs($responsavel)->get(route('processos.gestao-rotinas'))->assertOk()
+            ->assertSeeTextInOrder(['Cadastro de Rotinas', 'Situação da rotina', 'Observação Geral da Rotina', 'Tarefas da rotina']);
+
+        $mensagem = 'A observação geral da rotina deve ter até 255 caracteres.';
+        $this->post(route('rotinas.store'), [...$cadastro, 'observacao_geral' => str_repeat('a', 256)])
+            ->assertSessionHasErrors(['observacao_geral' => $mensagem]);
+        $this->assertDatabaseEmpty('rotinas');
+
+        $this->post(route('rotinas.store'), [...$cadastro, 'observacao_geral' => 'conferir o material'])->assertSessionHas('success');
+        $grupo = DB::table('rotinas')->value('grupo_rotina');
+        $tarefas = DB::table('rotinas')->where('grupo_rotina', $grupo);
+        $this->assertSame(['Conferir o Material', 'Conferir o Material'], $tarefas->pluck('observacao_geral')->all());
+        $this->get(route('relatorios.rotinas'))->assertOk()
+            ->assertSeeTextInOrder(['Observação:', 'Conferir o Material', 'Horários:', 'Tarefas:', 'Situação:', 'Unidade:'])
+            ->assertSeeInOrder(['>ID</th>', '>Colaborador(a)</th>', '>Observação</th>', '>Horários</th>', '>Tarefas</th>', '>Situação</th>', '>Unidade</th>', 'Conferir o Material'], false)
+            ->assertViewHas('rotinas', fn ($rotinas) => $rotinas->sole()->observacao_geral === 'Conferir o Material'
+                && (int) $rotinas->sole()->total_tarefas === 2);
+
+        $edicao = route('relatorios.rotinas', ['editar' => $grupo]);
+        $atualizar = route('rotinas.update', $grupo);
+        $dadosGerais = ['colaborador_id' => $responsavel->getKey(), 'status' => '0'];
+        $this->get($edicao)->assertOk()->assertSee('value="Conferir o Material"', false);
+        $this->from($edicao)->put($atualizar, [...$dadosGerais, 'observacao_geral' => str_repeat('a', 256)])
+            ->assertSessionHasErrors(['observacao_geral' => $mensagem]);
+        $this->assertSame(['Conferir o Material', 'Conferir o Material'], $tarefas->pluck('observacao_geral')->all());
+
+        $this->put($atualizar, [...$dadosGerais, 'observacao_geral' => 'revisar os materiais'])->assertSessionHas('success');
+        $this->assertSame(['Revisar os Materiais', 'Revisar os Materiais'], $tarefas->pluck('observacao_geral')->all());
+        $this->put($atualizar, [...$dadosGerais, 'observacao_geral' => ''])->assertSessionHas('success');
+        $this->assertSame([null, null], $tarefas->pluck('observacao_geral')->all());
     }
 
     #[TestWith(['rotinas.store'])]
@@ -480,7 +526,7 @@ class EsquemaRotinasTest extends TestCase
         $editor = $this->usuario('Joana Exemplo', $empresa);
         $responsavel = $this->usuario('Rita Exemplo', $empresa);
         $catalogo = $this->catalogo($empresa);
-        $grupo = $this->actingAs($editor)->cadastrarRotinaComDuasTarefas($empresa, $responsavel, $catalogo);
+        $grupo = $this->actingAs($editor)->cadastrarRotinaComDuasTarefas($empresa, $responsavel, $catalogo, 'Verificar o estoque');
         if (! $ativa) {
             $this->put(route('rotinas.update', $grupo), ['colaborador_id' => $responsavel->getKey(), 'status' => '0'])->assertSessionHasNoErrors();
         }
@@ -502,6 +548,7 @@ class EsquemaRotinasTest extends TestCase
             'id_rotina' => $id, 'grupo_rotina' => $grupo, 'id_empresa' => $empresa, 'id_usuario' => $responsavel->getKey(),
             'status' => $ativa, 'horario' => '08:30:00', 'dias_semanas' => 'Terça-feira', 'id_tarefa' => $catalogo['tarefa'],
             'id_local' => $catalogo['local'], 'morador' => 'Moradora Exemplo', 'obs' => 'Verificar Material', 'auxilio' => true,
+            'observacao_geral' => 'Verificar o Estoque',
         ]);
         $this->assertDatabaseHas('rotina_auxiliares', ['id_rotina' => $id, 'id_usuario' => $editor->getKey()]);
         $this->assertDatabaseHas('logs_auditoria', ['id_rotina' => $id, 'acao' => 'CREATE', 'descricao' => 'Tarefa adicionada à rotina']);
@@ -728,7 +775,7 @@ class EsquemaRotinasTest extends TestCase
     }
 
     /** @param array{tarefa: int, local: int} $catalogo */
-    private function cadastrarRotinaComDuasTarefas(int $empresa, User $responsavel, array $catalogo): string
+    private function cadastrarRotinaComDuasTarefas(int $empresa, User $responsavel, array $catalogo, ?string $observacaoGeral = null): string
     {
         $tarefas = array_map(fn (string $horario): array => [
             'dias' => 'Todos os dias', 'horario' => $horario, 'id_tarefa' => $catalogo['tarefa'],
@@ -736,6 +783,7 @@ class EsquemaRotinasTest extends TestCase
         ], ['08:00', '09:00']);
         $this->post(route('rotinas.store'), [
             'id_empresa' => $empresa, 'colaborador_id' => $responsavel->getKey(),
+            'observacao_geral' => $observacaoGeral,
             'tarefas_json' => json_encode($tarefas, JSON_THROW_ON_ERROR),
         ])->assertSessionHas('success');
 
@@ -764,11 +812,11 @@ class EsquemaRotinasTest extends TestCase
         $tarefa = DB::table('tarefas')->insertGetId([
             'tarefa' => 'Organizar sala',
             'tempo_realizar_tarefa' => '00:10:00',
-            'id_ferramenta' => $ferramenta,
             'status' => true,
         ], 'id_tarefa');
         $local = DB::table('locais')->insertGetId(['local' => 'Sala de estar', 'status' => true], 'id_local');
         DB::table('ferramentas_empresas')->insert(['id_ferramenta' => $ferramenta, 'id_empresa' => $empresa]);
+        DB::table('tarefas_ferramentas')->insert(['id_tarefa' => $tarefa, 'id_ferramenta' => $ferramenta]);
         DB::table('tarefas_empresas')->insert(['id_tarefa' => $tarefa, 'id_empresa' => $empresa]);
         DB::table('locais_empresas')->insert(['id_local' => $local, 'id_empresa' => $empresa]);
 

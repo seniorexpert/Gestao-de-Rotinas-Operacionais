@@ -60,6 +60,31 @@ class ConsultaRotinas
             ->orderBy('u.usuario');
     }
 
+    /** @param list<int|string> $idsTarefas */
+    public function ferramentasDeTarefas(array $idsTarefas): Builder
+    {
+        return DB::table('tarefas_ferramentas as tf')
+            ->join('ferramentas as f', 'f.id_ferramenta', '=', 'tf.id_ferramenta')
+            ->whereIntegerInRaw('tf.id_tarefa', $idsTarefas)
+            ->orderBy('f.ferramenta')->orderBy('f.id_ferramenta');
+    }
+
+    /** @param Collection<int, stdClass> $execucoes */
+    public function carregarFerramentasDasExecucoes(Collection $execucoes): void
+    {
+        $idsTarefas = $execucoes->pluck('id_tarefa')->filter()->unique()->values()->all();
+        $ferramentasPorTarefa = $idsTarefas === [] ? collect() : $this->ferramentasDeTarefas($idsTarefas)
+            ->join('ferramentas_empresas as fe', 'fe.id_ferramenta', '=', 'f.id_ferramenta')
+            ->whereIntegerInRaw('fe.id_empresa', $execucoes->pluck('id_empresa')->unique()->values()->all())
+            ->get(['tf.id_tarefa', 'fe.id_empresa', 'f.ferramenta'])
+            ->groupBy(['id_tarefa', 'id_empresa']);
+
+        foreach ($execucoes as $execucao) {
+            $execucao->ferramenta = $ferramentasPorTarefa->get($execucao->id_tarefa ?? 0)?->get($execucao->id_empresa)
+                ?->pluck('ferramenta')->join(', ') ?: null;
+        }
+    }
+
     public function cadastrosDeRotinas(User $usuario): Builder
     {
         return DB::table('rotinas as r')
@@ -238,11 +263,7 @@ class ConsultaRotinas
             : $this->execucoesDaAgenda($usuario, $agora, incluirAbertasAnteriores: true);
 
         return $consulta->when(! $usuario->isAdmin(), fn (Builder $consulta) => $consulta->where('e.id_usuario_responsavel', $usuario->getKey()))
-            ->leftJoin('ferramentas_empresas as fe', fn (JoinClause $join) => $join
-                ->on('fe.id_ferramenta', '=', 't.id_ferramenta')
-                ->on('fe.id_empresa', '=', 'e.id_empresa'))
-            ->leftJoin('ferramentas as f', 'fe.id_ferramenta', '=', 'f.id_ferramenta')
-            ->addSelect('e.agenda_ate', 'r.horario', 'r.obs', 'r.auxilio', 't.descricao', 't.documentacao', 't.icone', 't.cor_icone', 'f.ferramenta',
+            ->addSelect('e.agenda_ate', 'r.horario', 'r.obs', 'r.auxilio', 't.id_tarefa', 't.descricao', 't.documentacao', 't.icone', 't.cor_icone',
                 'e.comentario_conclusao', 'e.foto_conclusao', 'e.justificativa_nao_realizada');
     }
 

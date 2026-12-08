@@ -42,6 +42,8 @@ class ExecucoesController extends Controller
     {
         $execucao = $this->consultarExecucao($request, $id);
         abort_unless($execucao->rotina_ativa && $execucao->status === 'em_andamento' && $execucao->iniciado_em, 404);
+        $this->rotinas->carregarFerramentasDasExecucoes(collect([$execucao]));
+
         $limite = $execucao->tipo_rotina === ExecucoesDiarias::TIPO_EMERGENCIAL
             ? $this->sla->calcular($execucao)['prazo_em']
             : $execucao->prazo_em;

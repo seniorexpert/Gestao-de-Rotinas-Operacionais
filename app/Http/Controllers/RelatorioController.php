@@ -26,11 +26,14 @@ class RelatorioController extends Controller
         $tarefas = $this->consultaRotinas->comUnidades('tarefas', $usuario, $this->consultaRotinas->catalogo('tarefas', $usuario)
             ->orderBy('c.id_tarefa')->get(['c.*']));
         $ferramentasPorId = $ferramentas->keyBy('id_ferramenta');
+        $vinculosPorTarefa = $tarefas->isEmpty() ? collect() : $this->consultaRotinas->ferramentasDeTarefas($tarefas->pluck('id_tarefa')->all())
+            ->get(['tf.id_tarefa', 'tf.id_ferramenta'])->groupBy('id_tarefa');
         foreach ($tarefas as $tarefa) {
-            $ferramenta = $ferramentasPorId->get($tarefa->id_ferramenta);
-            $tarefa->ferramenta = array_intersect($tarefa->ids_empresas, $ferramenta->ids_empresas ?? []) !== []
-                ? $ferramenta->ferramenta
-                : null;
+            $vinculadas = $vinculosPorTarefa->get($tarefa->id_tarefa, collect())->pluck('id_ferramenta')
+                ->map(fn ($id) => $ferramentasPorId->get($id))
+                ->filter(fn ($ferramenta): bool => array_intersect($tarefa->ids_empresas, $ferramenta->ids_empresas ?? []) !== []);
+            $tarefa->ids_ferramentas = $vinculadas->pluck('id_ferramenta')->all();
+            $tarefa->ferramentas = $vinculadas->pluck('ferramenta')->join(', ');
         }
 
         return view('relatorios.tarefas', [
@@ -88,7 +91,7 @@ class RelatorioController extends Controller
             $tarefasEdicao = $this->consultaRotinas->grupoDaRotina($this->consultaRotinas->rotinas($usuario), $grupoEdicao)
                 ->orderBy('r.horario')->orderBy('r.id_rotina')->get([
                     'r.id_rotina', 'r.id_usuario', 'r.id_empresa', 'r.status', 'r.horario', 'r.dias_semanas', 'r.morador',
-                    'r.id_tarefa', 'r.id_local', 'r.auxilio', 'r.obs',
+                    'r.id_tarefa', 'r.id_local', 'r.auxilio', 'r.obs', 'r.observacao_geral',
                     'r.local as local_rotina', 'l.local as local_cadastrado', 't.tarefa', 't.icone', 't.cor_icone', 'e.empresa',
                 ]);
             abort_if($tarefasEdicao->isEmpty(), 404);
@@ -122,6 +125,7 @@ class RelatorioController extends Controller
             ->selectRaw('MIN(r.id_rotina) as id_rotina_principal, MIN(r.horario) as horario_inicio, MAX(r.horario) as horario_fim')
             ->selectRaw('COUNT(r.id_rotina) as total_tarefas, MAX(CASE WHEN r.status = 1 THEN 1 ELSE 0 END) as status_rotina')
             ->selectRaw('MIN(CASE WHEN r.status = 1 THEN 1 ELSE 0 END) as todas_ativas')
+            ->selectRaw('MAX(r.observacao_geral) as observacao_geral')
             ->groupBy('r.grupo_rotina', 'r.id_usuario', 'u.usuario', 'e.id_empresa', 'e.empresa', 'g.grupo_acesso')
             ->groupByRaw('CASE WHEN r.grupo_rotina IS NULL THEN r.id_rotina END')
             ->when($moradorFiltro !== '', fn (Builder $consulta) => $this->consultaRotinas->filtrarPorMorador($consulta, $moradorFiltro, rotinaInteira: true))

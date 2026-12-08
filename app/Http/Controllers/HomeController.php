@@ -64,6 +64,7 @@ class HomeController extends Controller
                 ? (int) $rotina->id_execucao
                 : 0)
             ->values();
+        $this->consultaRotinas->carregarFerramentasDasExecucoes($rotinas);
 
         $idsComAuxilio = $rotinas->where('auxilio', true)->pluck('id_rotina')->unique()->values()->all();
         $auxiliaresPorRotina = $idsComAuxilio === [] ? collect() : $this->consultaRotinas->auxiliaresDeRotinas($idsComAuxilio)

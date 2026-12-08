@@ -26,7 +26,7 @@
             'ativo' => (bool) $tarefa->status,
             'campos' => [
                 'Duração' => $duracao ? substr($duracao, 0, 5) : 'Não informada',
-                'Ferramentas' => $tarefa->ferramenta ?? '—',
+                'Ferramentas' => $tarefa->ferramentas ?: '—',
                 'Unidades' => $tarefa->unidades->pluck('empresa')->join(', ') ?: 'Sem unidade',
             ],
             'edicao' => $podeEditar && $tarefa->editavel ? [
@@ -35,7 +35,7 @@
                 'tempo' => ((int) $horas * 3600 + (int) $minutos * 60 + (int) $segundos) / 60,
                 'status' => $tarefa->status ? 'Ativa' : 'Inativa',
                 'descricao' => $tarefa->descricao,
-                'id_ferramenta' => $tarefa->id_ferramenta,
+                'ferramentas' => $tarefa->ids_ferramentas,
                 'unidades' => $tarefa->ids_empresas,
                 'icone' => $icone,
                 'cor_icone' => $corIcone,
@@ -162,7 +162,8 @@
 
     function abrirModalEdicao(dados) {
         const modalId = 'taskModal';
-        document.querySelector('#taskModal form')?.reset();
+        const formulario = document.querySelector('#taskModal form');
+        formulario.reset();
         
         const inputId = document.getElementById('tarefa_id');
         if (inputId) inputId.value = dados.id;
@@ -179,8 +180,11 @@
         const inputDescricao = document.getElementById('descricao_tarefa');
         if (inputDescricao) inputDescricao.value = dados.descricao ?? '';
 
-        document.getElementById('id_ferramenta').value = dados.id_ferramenta ?? '';
-        preencherUnidadesCadastro(document.querySelector('#taskModal form'), dados.unidades);
+        const ferramentas = new Set(dados.ferramentas.map(String));
+        for (const opcao of document.getElementById('seletorFerramentasTarefa-campo').options) {
+            opcao.selected = ferramentas.has(opcao.value);
+        }
+        preencherUnidadesCadastro(formulario, dados.unidades);
 
         const titulo = document.getElementById('modalTituloTarefa');
         if (titulo) titulo.textContent = 'Editar tarefa';

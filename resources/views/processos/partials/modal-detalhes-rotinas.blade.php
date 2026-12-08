@@ -3,6 +3,7 @@
     $statusDasTarefas = $tarefasEdicao->map(fn ($tarefa) => (int) $tarefa->status)->unique();
     $situacao = old('status', $statusDasTarefas->count() === 1 ? (string) $statusDasTarefas->first() : '');
     $responsavel = old('colaborador_id', $primeiraTarefa->id_usuario);
+    $observacaoGeral = old('observacao_geral', $primeiraTarefa->observacao_geral);
     $voltar = route('relatorios.rotinas', $filtrosRelatorio);
     $parametrosEdicao = [...$filtrosRelatorio, 'editar' => $grupoEdicao];
 @endphp
@@ -54,6 +55,15 @@
                         <option value="0" @selected($situacao === '0')>Inativa</option>
                     </select>
                     @error('status')
+                        <p role="alert" class="mt-1 text-sm text-red-700">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div class="min-w-0 sm:col-span-2">
+                    <label for="editarObservacaoGeralRotina" class="mb-2 block text-xs font-bold uppercase tracking-wider text-[#1e2d3d]">Observação Geral da Rotina</label>
+                    <input type="text" id="editarObservacaoGeralRotina" name="observacao_geral" maxlength="255" value="{{ is_string($observacaoGeral) ? $observacaoGeral : '' }}" placeholder="Opcional"
+                           class="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-800">
+                    @error('observacao_geral')
                         <p role="alert" class="mt-1 text-sm text-red-700">{{ $message }}</p>
                     @enderror
                 </div>

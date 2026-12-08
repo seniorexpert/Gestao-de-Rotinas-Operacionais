@@ -26,6 +26,7 @@
             'id' => $rotina->id_rotina_principal,
             'nome' => $rotina->nome_colaborador ?? 'Desconhecido',
             'cargo' => $rotina->cargo_colaborador,
+            'observacao' => filled($rotina->observacao_geral) ? $rotina->observacao_geral : '—',
             'unidade' => $rotina->unidade_colaborador ?? '—',
             'horarios' => $inicio && $fim && $inicio !== $fim ? "$inicio – $fim" : ($inicio ?? '—'),
             'tarefas' => $rotina->total_tarefas == 1 ? '1 tarefa' : "{$rotina->total_tarefas} tarefas",
@@ -85,7 +86,7 @@
     <ul id="cartoesRotinas" class="space-y-3 lg:hidden" aria-label="Rotinas encontradas">
         @forelse ($registros as $registro)
             <x-cartao-registro-relatorio :identificador="$registro['id']" :titulo="$registro['nome']" :subtitulo="$registro['cargo']"
-                                        :campos="['Unidade' => $registro['unidade'], 'Horários' => $registro['horarios']]">
+                                        :campos="['Observação' => $registro['observacao'], 'Horários' => $registro['horarios']]">
                 <div class="flex min-w-0 flex-wrap items-center gap-x-1.5">
                     <dt class="font-semibold text-[#536b7b]">Tarefas:</dt>
                     <dd class="{{ $classeContagem }}">{{ $registro['tarefas'] }}</dd>
@@ -95,6 +96,10 @@
                     <dd class="min-w-0">
                         <x-selo-situacao-relatorio :ativo="$registro['ativa']" :parcial="$registro['parcial']" :rotulo="$registro['situacao']" />
                     </dd>
+                </div>
+                <div class="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                    <dt class="font-semibold text-[#536b7b]">Unidade:</dt>
+                    <dd class="min-w-0 break-words">{{ $registro['unidade'] }}</dd>
                 </div>
                 @if ($registro['edicao'])
                     <x-slot:acao>
@@ -111,15 +116,16 @@
 
     <div class="hidden overflow-hidden rounded-xl border border-[#e4ceb2] bg-white shadow-sm lg:block">
         <div class="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#17384b]" role="region" aria-label="Rotinas encontradas" tabindex="0">
-            <table id="tabelaRotinas" class="w-full min-w-[48rem] border-collapse text-left text-sm">
+            <table id="tabelaRotinas" class="w-full min-w-[60rem] border-collapse text-left text-sm">
                 <thead class="border-b border-[#e8d6bf] bg-[#f9f7f2] text-xs font-semibold uppercase text-[#536b7b]">
                     <tr>
                         <th scope="col" class="w-20 px-4 py-3.5">ID</th>
                         <th scope="col" class="px-4 py-3.5">Colaborador(a)</th>
-                        <th scope="col" class="w-44 px-4 py-3.5">Unidade</th>
+                        <th scope="col" class="w-56 px-4 py-3.5">Observação</th>
                         <th scope="col" class="w-40 px-4 py-3.5">Horários</th>
                         <th scope="col" class="w-28 px-4 py-3.5">Tarefas</th>
                         <th scope="col" class="w-36 px-4 py-3.5">Situação</th>
+                        <th scope="col" class="w-44 px-4 py-3.5">Unidade</th>
                         <th scope="col" class="relative w-24 px-4 py-3.5"><span class="sr-only">Ação</span></th>
                     </tr>
                 </thead>
@@ -133,7 +139,7 @@
                                     <span class="mt-1 block break-words text-xs text-[#536b7b]">{{ $registro['cargo'] }}</span>
                                 @endif
                             </td>
-                            <td class="px-4 py-4 font-medium">{{ $registro['unidade'] }}</td>
+                            <td class="max-w-[16rem] break-words px-4 py-4">{{ $registro['observacao'] }}</td>
                             <td class="whitespace-nowrap px-4 py-4 font-semibold tabular-nums">{{ $registro['horarios'] }}</td>
                             <td class="px-4 py-4">
                                 <span class="{{ $classeContagem }} whitespace-nowrap">{{ $registro['tarefas'] }}</span>
@@ -141,6 +147,7 @@
                             <td class="px-4 py-4">
                                 <x-selo-situacao-relatorio :ativo="$registro['ativa']" :parcial="$registro['parcial']" :rotulo="$registro['situacao']" />
                             </td>
+                            <td class="px-4 py-4 font-medium">{{ $registro['unidade'] }}</td>
                             <td class="px-4 py-4 text-right">
                                 @if ($registro['edicao'])
                                     <a href="{{ $registro['edicao'] }}" class="{{ $classeEdicao }}">
@@ -151,7 +158,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" class="px-4 py-8 text-center text-[#536b7b]">
+                            <td colspan="8" class="px-4 py-8 text-center text-[#536b7b]">
                                 Nenhuma rotina encontrada.
                             </td>
                         </tr>

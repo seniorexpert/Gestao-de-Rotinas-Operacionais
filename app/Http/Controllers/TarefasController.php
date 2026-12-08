@@ -15,6 +15,11 @@ class TarefasController extends Controller
     public function store(Request $request, CadastroCatalogo $catalogo): RedirectResponse
     {
         TextoEmTitulo::naRequisicao($request, 'nome_tarefa', 'descricao_tarefa');
+        $ferramentas = $request->input('id_ferramenta');
+        if ($ferramentas !== null && ! is_array($ferramentas)) {
+            $request->merge(['id_ferramenta' => [$ferramentas]]);
+        }
+
         $dados = $request->validate([
             'id' => 'nullable|integer|min:1',
             'nome_tarefa' => 'required|string|max:100',
@@ -22,7 +27,8 @@ class TarefasController extends Controller
             'cor_icone' => 'nullable|string|max:20',
             'tempo_tarefa' => 'required|numeric|min:0.01|max:1439.99',
             'status_tarefa' => 'required|in:Ativa,Inativa',
-            'id_ferramenta' => 'nullable|integer|min:1',
+            'id_ferramenta' => ['nullable', 'array', 'list'],
+            'id_ferramenta.*' => ['required', 'integer', 'min:1', 'distinct'],
             'id_empresas' => ['required', 'array', 'list', 'min:1'],
             'id_empresas.*' => ['required', 'integer', 'min:1', 'distinct'],
             'descricao_tarefa' => 'nullable|string',
@@ -39,7 +45,6 @@ class TarefasController extends Controller
             'tarefa' => $dados['nome_tarefa'],
             'tempo_realizar_tarefa' => sprintf('%02d:%02d:%02d', intdiv($segundos, 3600), intdiv($segundos % 3600, 60), $segundos % 60),
             'status' => $dados['status_tarefa'] === 'Ativa',
-            'id_ferramenta' => $dados['id_ferramenta'] ?? null,
             'descricao' => $dados['descricao_tarefa'] ?? null,
         ];
 
@@ -56,7 +61,8 @@ class TarefasController extends Controller
         }
 
         try {
-            $catalogo->salvar($request->user(), 'tarefas', $dados['id'] ?? null, $registro, $dados['id_empresas'], 'tarefa');
+            $catalogo->salvar($request->user(), 'tarefas', $dados['id'] ?? null, $registro, $dados['id_empresas'], 'tarefa',
+                ferramentas: $dados['id_ferramenta'] ?? []);
         } catch (Throwable $erro) {
             if ($caminho) {
                 Storage::disk('public')->delete($caminho);
