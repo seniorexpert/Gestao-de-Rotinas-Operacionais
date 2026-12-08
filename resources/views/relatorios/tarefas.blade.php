@@ -79,14 +79,16 @@
         @endif
     </form>
 
+    {{-- O cálculo usa metade do espaço disponível após 43rem de colunas e 3rem de espaçamento lateral. --}}
     @include('relatorios.partials.listagem-catalogo', [
         'idTabela' => 'tabelaTarefas',
         'idCartoes' => 'cartoesTarefas',
         'idMensagemVazia' => 'mensagemSemResultadoTarefas',
         'rotuloNome' => 'Nome da Tarefa',
+        'larguraNome' => 'w-[clamp(9rem,calc(50vw_-_23rem),17rem)]',
         'rotuloLista' => 'Tarefas encontradas',
-        'colunas' => ['Duração' => 'w-28', 'Ferramentas' => 'w-36', 'Unidades' => 'w-36'],
-        'larguraTabela' => 'min-w-[55rem]',
+        'colunas' => ['Duração' => 'w-28', 'Ferramentas' => 'w-auto', 'Unidades' => 'w-36'],
+        'larguraTabela' => 'min-w-[55rem] table-fixed',
         'mensagemVazia' => $registros->isEmpty() ? 'Nenhuma tarefa cadastrada no momento.' : 'Nenhuma tarefa encontrada.',
     ])
 
