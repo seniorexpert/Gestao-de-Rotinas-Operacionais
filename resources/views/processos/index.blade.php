@@ -24,8 +24,10 @@
         </div>
 
         <section aria-label="Processos disponíveis" class="grid w-full max-w-4xl grid-cols-1 gap-4 md:grid-cols-2">
-            <x-cartao-iniciar-processo :url="route('processos.gestao-rotinas')" titulo="Cadastros de Gestão de Rotinas"
-                descricao="Cadastre rotinas, horários, etapas e responsáveis." icone="clipboard-list" />
+            @can('visualizar-cadastros')
+                <x-cartao-iniciar-processo :url="route('processos.gestao-rotinas')" titulo="Cadastros de Gestão de Rotinas"
+                    descricao="Cadastre rotinas, horários, etapas e responsáveis." icone="clipboard-list" />
+            @endcan
 
             @if ($podeAgendarEmergencial)
                 <x-cartao-iniciar-processo titulo="Tarefas Emergenciais" descricao="Abra uma tarefa que precisa ser feita agora."

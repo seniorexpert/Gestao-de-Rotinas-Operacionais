@@ -19,10 +19,16 @@ use Illuminate\Validation\ValidationException;
 
 class RotinasController extends Controller
 {
+    private const MENSAGENS_OBSERVACAO_GERAL = [
+        'observacao_geral.string' => 'Informe a observação geral da rotina em texto.',
+        'observacao_geral.max' => 'A observação geral da rotina deve ter até 255 caracteres.',
+    ];
+
     public function __construct(private ExecucoesDiarias $execucoes, private VisibilidadeGrupos $visibilidade) {}
 
     public function store(Request $request, ConsultaRotinas $catalogo): RedirectResponse
     {
+        TextoEmTitulo::naRequisicao($request, 'observacao_geral');
         $emergencial = $request->routeIs('rotinas.emergenciais.store');
         $agora = now(ExecucoesDiarias::FUSO)->toImmutable();
         $usuario = $request->user();
@@ -32,13 +38,17 @@ class RotinasController extends Controller
         $dados = $request->validate([
             'id_empresa' => ['bail', 'required', 'integer', $empresa],
             'colaborador_id' => ['bail', 'required', 'integer', $this->visibilidade->regraDeColaboradorNaUnidade($usuario, $request->integer('id_empresa'))],
-            ...($emergencial ? [] : ['status_rotina' => ['nullable', 'in:1,0,Ativa,Inativa']]),
+            ...($emergencial ? [] : [
+                'status_rotina' => ['nullable', 'in:1,0,Ativa,Inativa'],
+                'observacao_geral' => ['nullable', 'string', 'max:255'],
+            ]),
             'tarefas_json' => ['required', 'json'],
         ], [
             'id_empresa.required' => 'Selecione uma unidade.',
             'id_empresa.exists' => 'Selecione uma unidade vinculada à sua conta.',
             'colaborador_id.required' => 'Selecione um colaborador.',
             'colaborador_id.exists' => 'Selecione um colaborador vinculado à unidade.',
+            ...self::MENSAGENS_OBSERVACAO_GERAL,
         ]);
         $regrasAuxiliar = ['integer', Rule::notIn([$dados['colaborador_id']]),
             $this->visibilidade->regraDeColaboradorNaUnidade($usuario, (int) $dados['id_empresa'])];
@@ -99,6 +109,7 @@ class RotinasController extends Controller
                     'id_empresa' => $dados['id_empresa'],
                     'id_usuario' => $dados['colaborador_id'],
                     'grupo_rotina' => $grupoRotina,
+                    ...Arr::only($dados, ['observacao_geral']),
                     'tipo_rotina' => $emergencial ? ExecucoesDiarias::TIPO_EMERGENCIAL : ExecucoesDiarias::TIPO_DIARIA,
                     'agendada_em' => $agendada?->utc(),
                     'dias_semanas' => $agendada ? Str::ucfirst($agendada->locale('pt_BR')->dayName) : $tarefa['dias'],
@@ -120,7 +131,7 @@ class RotinasController extends Controller
                 AuditoriaService::registrar(
                     'CREATE', 'rotinas', (string) $idRotina,
                     dadosNovos: [
-                        ...Arr::only($registro, ['status', 'tipo_rotina', 'agendada_em', 'id_empresa', 'id_usuario', 'dias_semanas', 'horario', 'id_tarefa', 'id_local', 'auxilio']),
+                        ...Arr::only($registro, ['status', 'tipo_rotina', 'agendada_em', 'id_empresa', 'id_usuario', 'dias_semanas', 'horario', 'id_tarefa', 'id_local', 'auxilio', 'observacao_geral']),
                         'auxiliares' => $auxiliares,
                     ],
                     descricao: $descricao,
@@ -139,31 +150,38 @@ class RotinasController extends Controller
 
     public function update(Request $request, ConsultaRotinas $consultaRotinas, string $grupo): RedirectResponse
     {
+        TextoEmTitulo::naRequisicao($request, 'observacao_geral');
         DB::transaction(function () use ($request, $consultaRotinas, $grupo): void {
             $consulta = $consultaRotinas->grupoDaRotina($consultaRotinas->cadastrosDeRotinas($request->user()), $grupo);
-            $tarefas = (clone $consulta)->orderBy('id_rotina')->lockForUpdate()->get(['id_rotina', 'id_empresa', 'id_usuario', 'status']);
+            $tarefas = (clone $consulta)->orderBy('id_rotina')->lockForUpdate()->get(['id_rotina', 'id_empresa', 'id_usuario', 'status', 'observacao_geral']);
             abort_if($tarefas->isEmpty(), 404);
 
             $dados = $request->validate([
                 'colaborador_id' => ['bail', 'required', 'integer',
                     $this->visibilidade->regraDeColaboradorNaUnidade($request->user(), (int) $tarefas->first()->id_empresa)],
                 'status' => ['required', 'in:0,1'],
+                'observacao_geral' => ['nullable', 'string', 'max:255'],
             ], [
                 'colaborador_id.required' => 'Selecione um colaborador.',
                 'colaborador_id.exists' => 'Selecione um colaborador vinculado à unidade.',
                 'status.required' => 'Selecione a situação da rotina.',
+                ...self::MENSAGENS_OBSERVACAO_GERAL,
             ]);
 
             $responsavel = (int) $dados['colaborador_id'];
             $ativa = $request->boolean('status');
-            $alteradas = $tarefas->filter(fn (object $tarefa): bool => (int) $tarefa->id_usuario !== $responsavel || (bool) $tarefa->status !== $ativa);
+            $observacaoInformada = array_key_exists('observacao_geral', $dados);
+            $alteracoes = ['id_usuario' => $responsavel, 'status' => $ativa, ...Arr::only($dados, ['observacao_geral'])];
+            $alteradas = $tarefas->filter(fn (object $tarefa): bool => (int) $tarefa->id_usuario !== $responsavel
+                || (bool) $tarefa->status !== $ativa
+                || ($observacaoInformada && $tarefa->observacao_geral !== $dados['observacao_geral']));
             if ($alteradas->isEmpty()) {
                 return;
             }
 
             $agora = now('UTC')->toImmutable();
             DB::table('rotinas')->whereIntegerInRaw('id_rotina', $alteradas->pluck('id_rotina')->all())
-                ->update(['id_usuario' => $responsavel, 'status' => $ativa, 'updated_at' => $agora]);
+                ->update([...$alteracoes, 'updated_at' => $agora]);
 
             $reatribuidas = $alteradas->filter(fn (object $tarefa): bool => (int) $tarefa->id_usuario !== $responsavel);
             if ($reatribuidas->isNotEmpty()) {
@@ -173,16 +191,20 @@ class RotinasController extends Controller
             foreach ($alteradas as $tarefa) {
                 AuditoriaService::registrar(
                     'UPDATE', 'rotinas', (string) $tarefa->id_rotina,
-                    ['id_usuario' => $tarefa->id_usuario, 'status' => (bool) $tarefa->status],
-                    ['id_usuario' => $responsavel, 'status' => $ativa],
-                    'Colaborador ou situação da rotina atualizados',
+                    [
+                        'id_usuario' => $tarefa->id_usuario,
+                        'status' => (bool) $tarefa->status,
+                        ...($observacaoInformada ? ['observacao_geral' => $tarefa->observacao_geral] : []),
+                    ],
+                    $alteracoes,
+                    'Dados gerais da rotina atualizados',
                     idEmpresa: (int) $tarefa->id_empresa,
                     idRotina: (int) $tarefa->id_rotina,
                 );
             }
         }, 3);
 
-        return to_route('relatorios.rotinas', $this->filtrosDoRelatorio($request))->with('success', 'Rotina atualizada com sucesso.');
+        return to_route($this->rotaListagem($request), $this->filtrosDaListagem($request))->with('success', 'Rotina atualizada com sucesso.');
     }
 
     public function atualizarTarefa(Request $request, ConsultaRotinas $catalogo, string $grupo, int $tarefa): RedirectResponse
@@ -222,7 +244,7 @@ class RotinasController extends Controller
             );
         }, 3);
 
-        return to_route('relatorios.rotinas', [...$this->filtrosDoRelatorio($request), 'editar' => $grupo])
+        return to_route($this->rotaListagem($request), [...$this->filtrosDaListagem($request), 'editar' => $grupo])
             ->with('success', 'Tarefa da rotina atualizada com sucesso.');
     }
 
@@ -230,7 +252,7 @@ class RotinasController extends Controller
     {
         $grupoRotina = DB::transaction(function () use ($request, $catalogo, $grupo): string {
             $tarefasDaRotina = $catalogo->grupoDaRotina($catalogo->cadastrosDeRotinas($request->user()), $grupo)
-                ->orderBy('r.id_rotina')->lockForUpdate()->get(['r.id_rotina', 'r.id_empresa', 'r.id_usuario', 'r.grupo_rotina', 'r.status']);
+                ->orderBy('r.id_rotina')->lockForUpdate()->get(['r.id_rotina', 'r.id_empresa', 'r.id_usuario', 'r.grupo_rotina', 'r.status', 'r.observacao_geral']);
             abort_if($tarefasDaRotina->isEmpty(), 404);
 
             $rotina = $tarefasDaRotina->first();
@@ -250,6 +272,7 @@ class RotinasController extends Controller
                 'id_empresa' => $unidade,
                 'id_usuario' => $responsavel,
                 'grupo_rotina' => $grupoRotina,
+                'observacao_geral' => $rotina->observacao_geral,
                 'tipo_rotina' => ExecucoesDiarias::TIPO_DIARIA,
                 'status' => $ativa,
                 'created_at' => $agora,
@@ -275,7 +298,7 @@ class RotinasController extends Controller
             return $grupoRotina;
         }, 3);
 
-        return to_route('relatorios.rotinas', [...$this->filtrosDoRelatorio($request), 'editar' => $grupoRotina])
+        return to_route($this->rotaListagem($request), [...$this->filtrosDaListagem($request), 'editar' => $grupoRotina])
             ->with('success', 'Tarefa adicionada à rotina com sucesso.');
     }
 
@@ -351,14 +374,20 @@ class RotinasController extends Controller
             return $tarefa !== null && $rotina->exists();
         }, 3);
 
-        $filtros = $this->filtrosDoRelatorio($request);
+        $filtros = $this->filtrosDaListagem($request);
 
-        return to_route('relatorios.rotinas', $grupoRestante ? [...$filtros, 'editar' => $grupo] : $filtros)
+        return to_route($this->rotaListagem($request), $grupoRestante ? [...$filtros, 'editar' => $grupo] : $filtros)
             ->with('success', $tarefa === null ? 'Rotina excluída com sucesso.' : 'Tarefa removida da rotina.');
     }
 
+    private function rotaListagem(Request $request): string
+    {
+        return $request->query('origem') === 'cadastro' || $request->user()->cannot('visualizar-modulo', 'relatorio_rotinas')
+            ? 'cadastros.rotinas' : 'relatorios.rotinas';
+    }
+
     /** @return array<string, string> */
-    private function filtrosDoRelatorio(Request $request): array
+    private function filtrosDaListagem(Request $request): array
     {
         return array_filter(Arr::only($request->query(), ['colaborador', 'morador']),
             fn ($filtro): bool => is_string($filtro) && filled($filtro) && mb_strlen($filtro) <= 255);

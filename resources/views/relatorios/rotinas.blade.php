@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Relatório de Rotinas')
+@section('title', request()->routeIs('cadastros.rotinas') ? 'Cadastro de Rotinas' : 'Relatório de Rotinas')
 
 @push('head')
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700&display=swap" rel="stylesheet">
@@ -8,6 +8,11 @@
 
 @section('content')
 @php
+    $rotaListagem = request()->route()->getName();
+    $parametrosOperacao = $filtrosRelatorio;
+    if ($rotaListagem === 'cadastros.rotinas') {
+        $parametrosOperacao['origem'] = 'cadastro';
+    }
     $podeEditar = auth()->user()->can('editar-modulo', 'rotinas');
     $podeCadastrar = !$edicaoTarefa && !$rotinaParaAdicionarTarefa && $podeEditar;
     $totalRotinas = $rotinas->count();
@@ -16,7 +21,7 @@
     $classeEdicao = 'inline-flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap text-xs font-semibold hover:underline';
     $classeContagem = 'inline-flex rounded-full bg-[#f9f7f2] px-2.5 py-1 text-xs font-semibold';
 
-    $registros = $rotinas->map(function (stdClass $rotina) use ($filtrosRelatorio, $podeEditar): array {
+    $registros = $rotinas->map(function (stdClass $rotina) use ($rotaListagem, $filtrosRelatorio, $podeEditar): array {
         $inicio = $rotina->horario_inicio ? substr($rotina->horario_inicio, 0, 5) : null;
         $fim = $rotina->horario_fim ? substr($rotina->horario_fim, 0, 5) : null;
         $ativa = (bool) $rotina->status_rotina;
@@ -26,6 +31,7 @@
             'id' => $rotina->id_rotina_principal,
             'nome' => $rotina->nome_colaborador ?? 'Desconhecido',
             'cargo' => $rotina->cargo_colaborador,
+            'observacao' => filled($rotina->observacao_geral) ? $rotina->observacao_geral : '—',
             'unidade' => $rotina->unidade_colaborador ?? '—',
             'horarios' => $inicio && $fim && $inicio !== $fim ? "$inicio – $fim" : ($inicio ?? '—'),
             'tarefas' => $rotina->total_tarefas == 1 ? '1 tarefa' : "{$rotina->total_tarefas} tarefas",
@@ -33,7 +39,7 @@
             'parcial' => $parcial,
             'situacao' => $parcial ? 'Parcialmente ativa' : ($ativa ? 'Ativa' : 'Inativa'),
             'edicao' => $podeEditar
-                ? route('relatorios.rotinas', [...$filtrosRelatorio, 'editar' => $rotina->grupo_rotina ?? $rotina->id_rotina_principal])
+                ? route($rotaListagem, [...$filtrosRelatorio, 'editar' => $rotina->grupo_rotina ?? $rotina->id_rotina_principal])
                 : null,
         ];
     });
@@ -41,11 +47,11 @@
 
 <div class="min-w-0 text-[#17384b]">
     <div class="mb-5 sm:mb-6">
-        <h1 class="font-['Fraunces',Georgia,serif] text-[1.8rem] font-semibold leading-tight tracking-[-0.01em] sm:text-[2rem]">Relatório de Rotinas</h1>
+        <h1 class="font-['Fraunces',Georgia,serif] text-[1.8rem] font-semibold leading-tight tracking-[-0.01em] sm:text-[2rem]">@yield('title')</h1>
         <p class="mt-1 text-sm text-[#536b7b] sm:text-[0.95rem]">Visualize, busque e gerencie as rotinas de colaboradores cadastradas</p>
     </div>
 
-    <form method="GET" action="{{ route('relatorios.rotinas') }}" role="search" aria-label="Filtros de rotinas"
+    <form method="GET" action="{{ route($rotaListagem) }}" role="search" aria-label="Filtros de rotinas"
           class="mb-4 grid min-w-0 items-end gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto_auto]">
         <div class="min-w-0">
             <label for="filtroColaboradorRotina" class="mb-1 block text-[0.8125rem] font-semibold">Colaborador(a)</label>
@@ -71,7 +77,7 @@
                     <i class="fa-solid fa-magnifying-glass text-base" aria-hidden="true"></i>
                 </button>
                 @if ($filtrosRelatorio !== [])
-                    <a href="{{ route('relatorios.rotinas') }}" class="inline-flex h-11 items-center px-2 text-sm font-semibold hover:underline">Limpar</a>
+                    <a href="{{ route($rotaListagem) }}" class="inline-flex h-11 items-center px-2 text-sm font-semibold hover:underline">Limpar</a>
                 @endif
             </div>
         </div>
@@ -85,7 +91,7 @@
     <ul id="cartoesRotinas" class="space-y-3 lg:hidden" aria-label="Rotinas encontradas">
         @forelse ($registros as $registro)
             <x-cartao-registro-relatorio :identificador="$registro['id']" :titulo="$registro['nome']" :subtitulo="$registro['cargo']"
-                                        :campos="['Unidade' => $registro['unidade'], 'Horários' => $registro['horarios']]">
+                                        :campos="['Observação' => $registro['observacao'], 'Horários' => $registro['horarios']]">
                 <div class="flex min-w-0 flex-wrap items-center gap-x-1.5">
                     <dt class="font-semibold text-[#536b7b]">Tarefas:</dt>
                     <dd class="{{ $classeContagem }}">{{ $registro['tarefas'] }}</dd>
@@ -95,6 +101,10 @@
                     <dd class="min-w-0">
                         <x-selo-situacao-relatorio :ativo="$registro['ativa']" :parcial="$registro['parcial']" :rotulo="$registro['situacao']" />
                     </dd>
+                </div>
+                <div class="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                    <dt class="font-semibold text-[#536b7b]">Unidade:</dt>
+                    <dd class="min-w-0 break-words">{{ $registro['unidade'] }}</dd>
                 </div>
                 @if ($registro['edicao'])
                     <x-slot:acao>
@@ -111,15 +121,16 @@
 
     <div class="hidden overflow-hidden rounded-xl border border-[#e4ceb2] bg-white shadow-sm lg:block">
         <div class="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#17384b]" role="region" aria-label="Rotinas encontradas" tabindex="0">
-            <table id="tabelaRotinas" class="w-full min-w-[48rem] border-collapse text-left text-sm">
+            <table id="tabelaRotinas" class="w-full min-w-[60rem] border-collapse text-left text-sm">
                 <thead class="border-b border-[#e8d6bf] bg-[#f9f7f2] text-xs font-semibold uppercase text-[#536b7b]">
                     <tr>
                         <th scope="col" class="w-20 px-4 py-3.5">ID</th>
                         <th scope="col" class="px-4 py-3.5">Colaborador(a)</th>
-                        <th scope="col" class="w-44 px-4 py-3.5">Unidade</th>
+                        <th scope="col" class="w-56 px-4 py-3.5">Observação</th>
                         <th scope="col" class="w-40 px-4 py-3.5">Horários</th>
                         <th scope="col" class="w-28 px-4 py-3.5">Tarefas</th>
                         <th scope="col" class="w-36 px-4 py-3.5">Situação</th>
+                        <th scope="col" class="w-44 px-4 py-3.5">Unidade</th>
                         <th scope="col" class="relative w-24 px-4 py-3.5"><span class="sr-only">Ação</span></th>
                     </tr>
                 </thead>
@@ -133,7 +144,7 @@
                                     <span class="mt-1 block break-words text-xs text-[#536b7b]">{{ $registro['cargo'] }}</span>
                                 @endif
                             </td>
-                            <td class="px-4 py-4 font-medium">{{ $registro['unidade'] }}</td>
+                            <td class="max-w-[16rem] break-words px-4 py-4">{{ $registro['observacao'] }}</td>
                             <td class="whitespace-nowrap px-4 py-4 font-semibold tabular-nums">{{ $registro['horarios'] }}</td>
                             <td class="px-4 py-4">
                                 <span class="{{ $classeContagem }} whitespace-nowrap">{{ $registro['tarefas'] }}</span>
@@ -141,6 +152,7 @@
                             <td class="px-4 py-4">
                                 <x-selo-situacao-relatorio :ativo="$registro['ativa']" :parcial="$registro['parcial']" :rotulo="$registro['situacao']" />
                             </td>
+                            <td class="px-4 py-4 font-medium">{{ $registro['unidade'] }}</td>
                             <td class="px-4 py-4 text-right">
                                 @if ($registro['edicao'])
                                     <a href="{{ $registro['edicao'] }}" class="{{ $classeEdicao }}">
@@ -151,7 +163,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" class="px-4 py-8 text-center text-[#536b7b]">
+                            <td colspan="8" class="px-4 py-8 text-center text-[#536b7b]">
                                 Nenhuma rotina encontrada.
                             </td>
                         </tr>

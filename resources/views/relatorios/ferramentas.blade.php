@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Relatório de Ferramentas')
+@section('title', request()->routeIs('cadastros.ferramentas') ? 'Cadastro de Ferramentas' : 'Relatório de Ferramentas')
 
 @push('head')
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700&display=swap" rel="stylesheet">
@@ -28,11 +28,11 @@
 
 <div class="min-w-0 text-[#17384b]">
     <div class="mb-5 sm:mb-6">
-        <h1 class="font-['Fraunces',Georgia,serif] text-[1.8rem] font-semibold leading-tight tracking-[-0.01em] sm:text-[2rem]">Relatório de Ferramentas</h1>
+        <h1 class="font-['Fraunces',Georgia,serif] text-[1.8rem] font-semibold leading-tight tracking-[-0.01em] sm:text-[2rem]">@yield('title')</h1>
         <p class="mt-1 text-sm text-[#536b7b] sm:text-[0.95rem]">Visualize, busque e gerencie as ferramentas de apoio cadastradas</p>
     </div>
 
-    <form id="filtrosFerramentas" action="{{ route('relatorios.ferramentas') }}" method="GET" role="search" aria-label="Filtros de ferramentas"
+    <form id="filtrosFerramentas" action="{{ route(request()->route()->getName()) }}" method="GET" role="search" aria-label="Filtros de ferramentas"
           class="mb-4 grid min-w-0 items-end gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(9rem,12rem)_auto_auto]">
         <div class="min-w-0">
             <label for="filtroNomeFerramenta" class="mb-1 block text-[0.8125rem] font-semibold">Nome da ferramenta</label>

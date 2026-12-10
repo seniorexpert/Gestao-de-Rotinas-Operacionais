@@ -35,6 +35,13 @@
             
             @unless ($emergencial)
                 <x-situacao-cadastro id="situacaoRotina" nome="status_rotina" rotulo="Situação da rotina" />
+
+                <div>
+                    <label for="observacaoGeralRotina" class="block text-xs font-bold text-[#1e2d3d] uppercase tracking-wider mb-2">Observação Geral da Rotina</label>
+                    @php($observacaoGeral = old('observacao_geral'))
+                    <input type="text" id="observacaoGeralRotina" maxlength="255" value="{{ is_string($observacaoGeral) ? $observacaoGeral : '' }}" placeholder="Opcional"
+                           class="w-full bg-white border border-gray-300 rounded-2xl px-4 py-3.5 text-sm text-gray-800 focus:outline-none focus:border-[#1e2d3d]">
+                </div>
             @endunless
 
             <div>

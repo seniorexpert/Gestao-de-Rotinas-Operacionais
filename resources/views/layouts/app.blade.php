@@ -289,10 +289,10 @@
         $inicio = $sidebarUser?->can('visualizar-modulo', 'rotinas_diarias') ? route('home') : route('dashboard');
         $sidebarReports = [
             'Cadastros' => [
-                ['Relatório de Rotinas', 'relatorios.rotinas', 'calendar-days', 'rotinas'],
-                ['Relatório de Tarefas', 'relatorios.tarefas', 'list-checks', 'tarefas'],
-                ['Relatório de Ferramentas', 'relatorios.ferramentas', 'wrench', 'ferramentas'],
-                ['Relatório de Locais', 'relatorios.locais', 'map-pin', 'locais'],
+                ['Relatório de Rotinas', 'relatorios.rotinas', 'calendar-days', 'relatorio_rotinas'],
+                ['Relatório de Tarefas', 'relatorios.tarefas', 'list-checks', 'relatorio_tarefas'],
+                ['Relatório de Ferramentas', 'relatorios.ferramentas', 'wrench', 'relatorio_ferramentas'],
+                ['Relatório de Locais', 'relatorios.locais', 'map-pin', 'relatorio_locais'],
             ],
             'Históricos e Análise' => [
                 ['Relatório de Rotinas Finalizadas', 'relatorios.rotinas-finalizadas', 'clipboard-check', 'rotinas_finalizadas'],
@@ -391,9 +391,14 @@
             @endcan
 
             @can('visualizar-modulo', 'processos')
-            <a class="senior-sidebar__item" href="{{ route('processos.index') }}" @if (request()->routeIs('processos.*')) aria-current="page" @endif>
+            <a class="senior-sidebar__item" href="{{ route('processos.index') }}" @if (request()->routeIs('processos.*', 'cadastros.*')) aria-current="page" @endif>
                 <svg class="senior-sidebar__icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#senior-menu-circle-play"/></svg>
                 <span>Iniciar Processos</span>
+            </a>
+            @elsecan('visualizar-cadastros')
+            <a class="senior-sidebar__item" href="{{ route('processos.gestao-rotinas') }}" @if (request()->routeIs('processos.gestao-rotinas', 'cadastros.*')) aria-current="page" @endif>
+                <svg class="senior-sidebar__icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#senior-menu-clipboard-list"/></svg>
+                <span>Cadastros de Gestão de Rotinas</span>
             </a>
             @endcan
 
@@ -543,7 +548,7 @@
         </header>
 
         <main class="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6">
-            @if (request()->routeIs('home', 'execucoes.realizando', 'processos.*', 'monitoramento.index', 'relatorios.rotinas', 'relatorios.tarefas', 'relatorios.locais', 'relatorios.ferramentas'))
+            @if (request()->routeIs('home', 'execucoes.realizando', 'processos.*', 'cadastros.*', 'monitoramento.index', 'relatorios.rotinas', 'relatorios.tarefas', 'relatorios.locais', 'relatorios.ferramentas'))
                 @if (session('success'))
                     <p class="mb-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">
                         {{ session('success') }}

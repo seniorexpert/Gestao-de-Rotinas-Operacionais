@@ -27,7 +27,7 @@
             <thead class="border-b border-[#e8d6bf] bg-[#f9f7f2] text-xs font-semibold uppercase text-[#536b7b]">
                 <tr>
                     <th scope="col" class="w-20 px-4 py-3.5">ID</th>
-                    <th scope="col" class="px-4 py-3.5">{{ $rotuloNome }}</th>
+                    <th scope="col" class="{{ $larguraNome ?? '' }} px-4 py-3.5">{{ $rotuloNome }}</th>
                     @foreach ($colunas as $rotulo => $largura)
                         <th scope="col" class="{{ $largura }} px-4 py-3.5">{{ $rotulo }}</th>
                     @endforeach

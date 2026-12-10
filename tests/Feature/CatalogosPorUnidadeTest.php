@@ -62,7 +62,7 @@ class CatalogosPorUnidadeTest extends TestCase
         $this->assertDatabaseHas('locais', ['id_local' => $local->id_local, 'status' => 1]);
     }
 
-    public function test_tarefa_compartilhada_aceita_ferramenta_de_qualquer_unidade_selecionada(): void
+    public function test_tarefa_compartilhada_aceita_varias_ferramentas_das_unidades_selecionadas(): void
     {
         $this->travelTo(CarbonImmutable::parse('2026-11-24 11:10:00', 'UTC'));
         $centro = Empresa::create(['empresa' => 'Unidade Centro']);
@@ -71,24 +71,33 @@ class CatalogosPorUnidadeTest extends TestCase
         $responsavel = $this->usuario('responsavel', $centro, $sul, $norte);
         $externo = $this->usuario('norte', $norte);
         $this->actingAs($responsavel);
-        foreach ([[$centro, 'Kit do Centro'], [$sul, 'Kit do Sul'], [$norte, 'Kit do Norte']] as [$unidade, $nome]) {
+        foreach ([[$centro, 'Kit do Centro'], [$sul, 'Kit do Sul'], [$norte, 'Kit do Norte'], [$centro, 'Borrifador']] as [$unidade, $nome]) {
             $this->post(route('ferramentas.store'), ['nome_ferramenta' => $nome, 'id_empresas' => [$unidade->getKey()]])
                 ->assertSessionHasNoErrors();
         }
         $kits = DB::table('ferramentas')->pluck('id_ferramenta', 'ferramenta');
         $dados = [
             'nome_tarefa' => 'Organizar materiais', 'setor' => 'Limpeza', 'tempo_tarefa' => 5, 'status_tarefa' => 'Ativa',
-            'id_empresas' => [$centro->getKey(), $sul->getKey()], 'id_ferramenta' => $kits['Kit do Centro'],
+            'id_empresas' => [$centro->getKey(), $sul->getKey()],
+            'id_ferramenta' => [$kits['Kit do Centro'], $kits['Kit do Sul'], $kits['Borrifador']],
         ];
-        $this->post(route('tarefas.store'), [...$dados, 'id_ferramenta' => $kits['Kit do Norte']])->assertSessionHasErrors('id_ferramenta');
+        $this->post(route('tarefas.store'), [...$dados, 'id_ferramenta' => [$kits['Kit do Centro'], $kits['Kit do Norte']]])
+            ->assertSessionHasErrors('id_ferramenta');
+        $this->post(route('tarefas.store'), [...$dados, 'id_ferramenta' => [$kits['Kit do Centro'], $kits['Kit do Centro']]])
+            ->assertSessionHasErrors('id_ferramenta.1');
         $this->assertDatabaseEmpty('tarefas');
 
         $this->post(route('tarefas.store'), $dados)->assertSessionHas('success');
         $tarefa = DB::table('tarefas')->sole();
-        $this->assertSame($kits['Kit do Centro'], $tarefa->id_ferramenta);
+        $vinculos = DB::table('tarefas_ferramentas')->where('id_tarefa', $tarefa->id_tarefa)->orderBy('id_ferramenta');
+        $this->assertSame($dados['id_ferramenta'], $vinculos->pluck('id_ferramenta')->all());
         $this->assertSame($dados['id_empresas'], DB::table('tarefas_empresas')->where('id_tarefa', $tarefa->id_tarefa)->orderBy('id_empresa')->pluck('id_empresa')->all());
+        $this->get(route('relatorios.tarefas'))->assertOk()->assertSee('name="id_ferramenta[]"', false)
+            ->assertViewHas('tarefas', fn ($tarefas) => $tarefas->sole()->ferramentas === 'Borrifador, Kit do Centro, Kit do Sul'
+                && $tarefas->sole()->ids_ferramentas === [$kits['Borrifador'], $kits['Kit do Centro'], $kits['Kit do Sul']]);
+
         $this->post(route('ferramentas.store'), [
-            'id' => $kits['Kit do Centro'], 'nome_ferramenta' => 'Kit do Centro', 'id_empresas' => [$norte->getKey()],
+            'id' => $kits['Kit do Sul'], 'nome_ferramenta' => 'Kit do Sul', 'id_empresas' => [$norte->getKey()],
         ])->assertSessionHasErrors('id_empresas');
 
         foreach ($dados['id_empresas'] as $unidade) {
@@ -100,12 +109,27 @@ class CatalogosPorUnidadeTest extends TestCase
         }
         $this->get(route('home'))->assertOk()
             ->assertViewHas('rotinas', fn ($rotinas) => $rotinas->count() === 2
-                && $rotinas->where('id_empresa', $centro->getKey())->sole()->ferramenta === 'Kit do Centro'
-                && $rotinas->where('id_empresa', $sul->getKey())->sole()->ferramenta === null);
+                && $rotinas->where('id_empresa', $centro->getKey())->sole()->ferramenta === 'Borrifador, Kit do Centro'
+                && $rotinas->where('id_empresa', $sul->getKey())->sole()->ferramenta === 'Kit do Sul');
 
-        $this->post(route('tarefas.store'), [...$dados, 'id' => $tarefa->id_tarefa, 'id_ferramenta' => $kits['Kit do Sul']])
+        $execucao = DB::table('rotinas_execucoes')->where('id_empresa', $centro->getKey())->value('id_execucao');
+        $this->post(route('execucoes.iniciar', $execucao))->assertSessionHas('success');
+        $this->get(route('execucoes.realizando', $execucao))->assertOk()
+            ->assertSeeText('Borrifador, Kit do Centro')->assertDontSeeText('Kit do Sul');
+
+        $this->post(route('ferramentas.store'), [
+            'id' => $kits['Kit do Centro'], 'nome_ferramenta' => 'Kit do Centro', 'id_empresas' => [$centro->getKey()], 'status' => '0',
+        ])->assertSessionHasNoErrors();
+        $this->post(route('tarefas.store'), [...$dados, 'nome_tarefa' => 'Organizar depósito'])->assertSessionHasErrors('id_ferramenta');
+        $this->post(route('tarefas.store'), [...$dados, 'id' => $tarefa->id_tarefa])->assertSessionHas('success');
+
+        $this->post(route('tarefas.store'), [...$dados, 'id' => $tarefa->id_tarefa, 'id_ferramenta' => [$kits['Kit do Sul']]])
             ->assertSessionHas('success');
-        $this->assertDatabaseHas('tarefas', ['id_tarefa' => $tarefa->id_tarefa, 'id_ferramenta' => $kits['Kit do Sul']]);
+        $this->assertSame([$kits['Kit do Sul']], $vinculos->pluck('id_ferramenta')->all());
+        unset($dados['id_ferramenta']);
+        $this->post(route('tarefas.store'), [...$dados, 'id' => $tarefa->id_tarefa])->assertSessionHas('success');
+        $this->assertDatabaseEmpty('tarefas_ferramentas');
+
         $this->actingAs($externo)->get(route('relatorios.tarefas'))->assertOk()
             ->assertDontSeeText(['Organizar Materiais', 'Kit do Centro', 'Kit do Sul']);
         $this->post(route('tarefas.store'), [...$dados, 'id' => $tarefa->id_tarefa, 'id_empresas' => [$norte->getKey()]])->assertNotFound();

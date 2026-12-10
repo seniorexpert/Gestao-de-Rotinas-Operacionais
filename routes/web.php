@@ -32,12 +32,12 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/dashboard', [HomeController::class, 'entrada'])->name('dashboard');
 
     Route::prefix('relatorios')->name('relatorios.')->group(function () {
-        Route::get('/rotinas', [RelatorioController::class, 'rotinas'])->can('visualizar-modulo', "'rotinas'")->name('rotinas');
+        Route::get('/rotinas', [RelatorioController::class, 'rotinas'])->can('visualizar-modulo', "'relatorio_rotinas'")->name('rotinas');
         Route::get('/rotinas-excel', [RelatorioController::class, 'rotinasExcel'])->can('visualizar-modulo', "'rotinas_excel'")->name('excel');
         Route::get('/rotinas-exportar-csv', [RelatorioController::class, 'exportarExcel'])->can('visualizar-modulo', "'rotinas_excel'")->name('excel.exportar');
-        Route::get('/tarefas', [RelatorioController::class, 'tarefas'])->can('visualizar-modulo', "'tarefas'")->name('tarefas');
-        Route::get('/ferramentas', [RelatorioController::class, 'ferramentas'])->can('visualizar-modulo', "'ferramentas'")->name('ferramentas');
-        Route::get('/locais', [RelatorioController::class, 'locais'])->can('visualizar-modulo', "'locais'")->name('locais');
+        Route::get('/tarefas', [RelatorioController::class, 'tarefas'])->can('visualizar-modulo', "'relatorio_tarefas'")->name('tarefas');
+        Route::get('/ferramentas', [RelatorioController::class, 'ferramentas'])->can('visualizar-modulo', "'relatorio_ferramentas'")->name('ferramentas');
+        Route::get('/locais', [RelatorioController::class, 'locais'])->can('visualizar-modulo', "'relatorio_locais'")->name('locais');
         Route::middleware("can:visualizar-modulo,'rotinas_finalizadas'")->prefix('rotinas-finalizadas')->group(function () {
             Route::get('/', [RotinasFinalizadasController::class, 'index'])->name('rotinas-finalizadas');
             Route::get('/exportar', [RotinasFinalizadasController::class, 'exportar'])->name('rotinas-finalizadas.exportar');
@@ -65,7 +65,13 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/iniciar-processos', [ProcessoController::class, 'index'])->can('visualizar-modulo', "'processos'")->name('processos.index');
     Route::match(['get', 'post'], '/cadastros-gestao-rotinas', [ProcessoController::class, 'gestaoRotinas'])
-        ->can('visualizar-modulo', "'processos'")->name('processos.gestao-rotinas');
+        ->can('visualizar-cadastros')->name('processos.gestao-rotinas');
+    Route::prefix('cadastros-gestao-rotinas')->name('cadastros.')->group(function () {
+        Route::get('/rotinas', [RelatorioController::class, 'rotinas'])->can('visualizar-modulo', "'rotinas'")->name('rotinas');
+        Route::get('/tarefas', [RelatorioController::class, 'tarefas'])->can('visualizar-modulo', "'tarefas'")->name('tarefas');
+        Route::get('/ferramentas', [RelatorioController::class, 'ferramentas'])->can('visualizar-modulo', "'ferramentas'")->name('ferramentas');
+        Route::get('/locais', [RelatorioController::class, 'locais'])->can('visualizar-modulo', "'locais'")->name('locais');
+    });
     Route::get('/api/usuarios-por-unidade', [ProcessoController::class, 'usuariosPorUnidade'])->can('consultar-colaboradores')->name('processos.usuarios-por-unidade');
     Route::get('/centro-monitoramento', [MonitoramentoController::class, 'index'])->can('visualizar-modulo', "'monitoramento'")->name('monitoramento.index');
     Route::get('/centro-monitoramento/processos/{processo}', [MonitoramentoController::class, 'processo'])

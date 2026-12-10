@@ -12,10 +12,10 @@
     $idFormulario = 'formSalvarRotina';
     if ($salvarNaRotina) {
         $acaoFormulario = $editandoTarefa
-            ? route('rotinas.tarefas.update', ['grupo' => $grupoEdicao, 'tarefa' => $tarefaEmEdicao->id_rotina, ...$filtrosRelatorio])
-            : route('rotinas.tarefas.store', ['grupo' => $grupoEdicao, ...$filtrosRelatorio]);
+            ? route('rotinas.tarefas.update', ['grupo' => $grupoEdicao, 'tarefa' => $tarefaEmEdicao->id_rotina, ...$parametrosOperacao])
+            : route('rotinas.tarefas.store', ['grupo' => $grupoEdicao, ...$parametrosOperacao]);
         $idFormulario = $editandoTarefa ? 'formEditarTarefaRotina' : 'formAdicionarTarefaRotina';
-        $voltarParaRotina = route('relatorios.rotinas', [...$filtrosRelatorio, 'editar' => $grupoEdicao]);
+        $voltarParaRotina = route($rotaListagem, [...$filtrosRelatorio, 'editar' => $grupoEdicao]);
         $unidadeDaTarefa = (int) $rotinaDaTarefa->id_empresa;
         $tarefas = $tarefas->filter(fn ($tarefa) => in_array($unidadeDaTarefa, $tarefa->ids_empresas, true));
         $locais = $locais->filter(fn ($local) => in_array($unidadeDaTarefa, $local->ids_empresas, true));
@@ -66,6 +66,7 @@
                 <input type="hidden" name="colaborador_id">
                 @unless ($emergencial)
                     <input type="hidden" name="status_rotina">
+                    <input type="hidden" name="observacao_geral">
                 @endunless
                 <input type="hidden" id="tarefaIndexEdicao" value="">
             @endif
@@ -194,44 +195,19 @@
                 </div>
             </div>
 
-            <div id="campoColaboradoresAuxiliares" @class(['hidden' => !$salvarNaRotina || !$auxilioSelecionado])>
-                <label id="rotuloColaboradoresAuxiliares" for="selectColaboradoresAuxiliares" class="mb-2 block text-xs font-bold text-[#1e2d3d]">Colaborador(a) Auxiliar</label>
-                <select name="auxiliares[]" id="selectColaboradoresAuxiliares" multiple size="3" @disabled(!$salvarNaRotina || !$auxilioSelecionado)
-                        class="w-full rounded-xl border border-[#e8d6bf] bg-white px-3 py-2 text-sm text-[#17384b]">
-                    @if ($salvarNaRotina)
-                        @forelse ($colaboradoresEdicao->where('id_usuario', '!=', $rotinaDaTarefa->id_usuario) as $auxiliar)
-                            <option value="{{ $auxiliar->id_usuario }}" @selected(in_array((int) $auxiliar->id_usuario, $auxiliaresSelecionados, true))>{{ $auxiliar->usuario }}</option>
-                        @empty
-                            <option disabled>Nenhum outro colaborador vinculado à unidade.</option>
-                        @endforelse
-                    @else
-                        <option value="" disabled>Selecione se necessário</option>
-                    @endif
-                </select>
-                <div id="seletorColaboradoresAuxiliares" class="hidden">
-                    <button type="button" id="botaoColaboradoresAuxiliares" aria-expanded="false" aria-controls="listaColaboradoresAuxiliares"
-                            aria-labelledby="rotuloColaboradoresAuxiliares resumoColaboradoresAuxiliares"
-                            class="flex min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-xl border border-[#e8d6bf] bg-white px-4 py-2.5 text-left text-sm text-[#17384b] outline-none focus-visible:ring-2 focus-visible:ring-[#17384b]/30 aria-expanded:border-[#17384b]">
-                        <span id="resumoColaboradoresAuxiliares" class="min-w-0 truncate">Selecionar colaboradores</span>
-                        <i data-seta-dropdown class="fa-solid fa-chevron-down shrink-0 text-xs transition-transform" aria-hidden="true"></i>
-                    </button>
-                    <div id="marcadoresColaboradoresAuxiliares" class="mt-2 flex flex-wrap gap-1.5 empty:hidden"></div>
-                    <div id="listaColaboradoresAuxiliares" role="group" aria-labelledby="rotuloColaboradoresAuxiliares"
-                         class="mt-2 hidden max-h-56 overflow-y-auto rounded-xl border border-[#e8d6bf] bg-white shadow-sm"></div>
-                </div>
-                <template id="modeloOpcaoAuxiliar">
-                    <label class="flex min-w-0 cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-sm text-[#17384b] hover:bg-[#f9f7f2] has-[:checked]:bg-[#edf1f2] has-[:checked]:font-semibold">
-                        <span data-nome-auxiliar class="min-w-0 break-words"></span>
-                        <input type="checkbox" class="h-5 w-5 shrink-0 cursor-pointer accent-[#17384b]">
-                    </label>
-                </template>
-                <template id="modeloMarcadorAuxiliar">
-                    <button type="button" class="inline-flex min-h-7 max-w-full items-center gap-2 rounded-full border border-[#e8d6bf] bg-[#f9f7f2] px-3 py-1 text-xs font-semibold text-[#17384b] hover:bg-[#f0ebe2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#17384b]">
-                        <span data-nome-auxiliar class="min-w-0 break-words"></span>
-                        <i class="fa-solid fa-xmark shrink-0" aria-hidden="true"></i>
-                    </button>
-                </template>
-            </div>
+            <x-seletor-multiplo id="campoColaboradoresAuxiliares" name="auxiliares[]" rotulo="Colaborador(a) Auxiliar" placeholder="Selecionar colaboradores"
+                    mensagem-vazia="Nenhum outro colaborador vinculado à unidade." :disabled="!$salvarNaRotina || !$auxilioSelecionado"
+                    :class="!$salvarNaRotina || !$auxilioSelecionado ? 'hidden' : ''">
+                @if ($salvarNaRotina)
+                    @forelse ($colaboradoresEdicao->where('id_usuario', '!=', $rotinaDaTarefa->id_usuario) as $auxiliar)
+                        <option value="{{ $auxiliar->id_usuario }}" @selected(in_array((int) $auxiliar->id_usuario, $auxiliaresSelecionados, true))>{{ $auxiliar->usuario }}</option>
+                    @empty
+                        <option disabled>Nenhum outro colaborador vinculado à unidade.</option>
+                    @endforelse
+                @else
+                    <option value="" disabled>Selecione se necessário</option>
+                @endif
+            </x-seletor-multiplo>
 
             <div>
                 <label class="block text-xs font-bold text-[#1e2d3d] uppercase tracking-wider mb-2">Observação</label>
@@ -289,107 +265,17 @@
             .filter(opcao => opcao.value && opcao.value !== responsavel.value)
             .map(opcao => new Option(opcao.text, opcao.value, false, selecionados.has(opcao.value)));
 
-        selectAuxiliares.replaceChildren(...opcoes);
-        montarOpcoesAuxiliares();
+        seletorAuxiliares.campo.replaceChildren(...opcoes);
+        seletorAuxiliares.atualizar();
     }
     @endunless
 
-    function configurarDropdownDaTarefa(seletor) {
-        const botao = seletor.querySelector('button[aria-controls]');
-        const lista = document.getElementById(botao.getAttribute('aria-controls'));
-        const seta = botao.querySelector('[data-seta-dropdown]');
-
-        function definirAberto(aberto) {
-            lista.classList.toggle('hidden', !aberto);
-            seta.classList.toggle('rotate-180', aberto);
-            botao.setAttribute('aria-expanded', String(aberto));
-        }
-
-        function fecharAoSair(event) {
-            if (!lista.classList.contains('hidden') && !seletor.contains(event.target)) {
-                definirAberto(false);
-            }
-        }
-
-        botao.addEventListener('click', () => definirAberto(lista.classList.contains('hidden')));
-        document.addEventListener('pointerdown', fecharAoSair, true);
-        document.addEventListener('focusin', fecharAoSair);
-        seletor.addEventListener('keydown', event => {
-            if (event.key === 'Escape' && !lista.classList.contains('hidden')) {
-                event.preventDefault();
-                definirAberto(false);
-                botao.focus();
-            }
-        });
-
-        return definirAberto;
-    }
-
     @unless ($emergencial)
-    const definirDropdownDiasAberto = configurarDropdownDaTarefa(document.getElementById('seletorDiasSemana'));
+    const { definirAberto: definirDropdownDiasAberto } = configurarDropdown(document.getElementById('seletorDiasSemana'));
     @endunless
 
     const campoAuxiliares = document.getElementById('campoColaboradoresAuxiliares');
-    const selectAuxiliares = document.getElementById('selectColaboradoresAuxiliares');
-    const seletorAuxiliares = document.getElementById('seletorColaboradoresAuxiliares');
-    const botaoAuxiliares = document.getElementById('botaoColaboradoresAuxiliares');
-    const listaAuxiliares = document.getElementById('listaColaboradoresAuxiliares');
-    const resumoAuxiliares = document.getElementById('resumoColaboradoresAuxiliares');
-    const marcadoresAuxiliares = document.getElementById('marcadoresColaboradoresAuxiliares');
-    const modeloOpcaoAuxiliar = document.getElementById('modeloOpcaoAuxiliar').content.firstElementChild;
-    const modeloMarcadorAuxiliar = document.getElementById('modeloMarcadorAuxiliar').content.firstElementChild;
-    const definirDropdownAuxiliaresAberto = configurarDropdownDaTarefa(seletorAuxiliares);
-
-    function opcoesAuxiliaresSelecionadas() {
-        return [...selectAuxiliares.selectedOptions].filter(opcao => opcao.value && !opcao.disabled);
-    }
-
-    function atualizarMarcadoresAuxiliares() {
-        const selecionadas = opcoesAuxiliaresSelecionadas();
-        const nomes = selecionadas.map(opcao => opcao.text).join(', ');
-        resumoAuxiliares.textContent = nomes || 'Selecionar colaboradores';
-        botaoAuxiliares.title = nomes;
-        marcadoresAuxiliares.replaceChildren(...selecionadas.map(opcao => {
-            const marcador = modeloMarcadorAuxiliar.cloneNode(true);
-            marcador.querySelector('[data-nome-auxiliar]').textContent = opcao.text;
-            marcador.setAttribute('aria-label', 'Remover ' + opcao.text);
-            marcador.addEventListener('click', () => {
-                opcao.selected = false;
-                montarOpcoesAuxiliares();
-                botaoAuxiliares.focus();
-            });
-            return marcador;
-        }));
-    }
-
-    function montarOpcoesAuxiliares() {
-        const opcoes = [...selectAuxiliares.options].filter(opcao => opcao.value && !opcao.disabled);
-        listaAuxiliares.replaceChildren(...opcoes.map(opcao => {
-            const item = modeloOpcaoAuxiliar.cloneNode(true);
-            const checkbox = item.querySelector('input');
-            item.querySelector('[data-nome-auxiliar]').textContent = opcao.text;
-            checkbox.value = opcao.value;
-            checkbox.checked = opcao.selected;
-            checkbox.addEventListener('change', () => {
-                opcao.selected = checkbox.checked;
-                atualizarMarcadoresAuxiliares();
-            });
-            return item;
-        }));
-
-        if (opcoes.length === 0) {
-            const mensagem = document.createElement('p');
-            mensagem.className = 'px-4 py-3 text-sm text-[#536b7b]';
-            mensagem.textContent = 'Nenhum outro colaborador vinculado à unidade.';
-            listaAuxiliares.append(mensagem);
-        }
-
-        atualizarMarcadoresAuxiliares();
-    }
-
-    selectAuxiliares.classList.add('hidden');
-    seletorAuxiliares.classList.remove('hidden');
-    montarOpcoesAuxiliares();
+    const seletorAuxiliares = configurarSeletorMultiplo(campoAuxiliares);
 
     function toggleTodosDias(masterCheckbox) {
         const checkboxes = document.querySelectorAll('.dia-checkbox');
@@ -426,9 +312,9 @@
 
     function toggleColaboradoresAuxiliares(mostrar) {
         campoAuxiliares.classList.toggle('hidden', !mostrar);
-        selectAuxiliares.disabled = !mostrar;
+        seletorAuxiliares.campo.disabled = !mostrar;
         if (!mostrar) {
-            definirDropdownAuxiliaresAberto(false);
+            seletorAuxiliares.definirAberto(false);
         }
     }
 
@@ -459,7 +345,7 @@
         const morador = document.getElementById('selectMorador').value;
         const auxilioRadio = document.querySelector('input[name="necessita_auxilio"]:checked');
         const necessitaAuxilio = auxilioRadio ? auxilioRadio.value : 'Não';
-        const auxiliares = necessitaAuxilio === 'Sim' ? opcoesAuxiliaresSelecionadas() : [];
+        const auxiliares = necessitaAuxilio === 'Sim' ? seletorAuxiliares.opcoesSelecionadas() : [];
         const observacao = document.getElementById('inputObservacao').value;
 
         atualizarContagemDias();
@@ -634,7 +520,7 @@
         }
 
         toggleColaboradoresAuxiliares(false);
-        montarOpcoesAuxiliares();
+        seletorAuxiliares.atualizar();
         
         const radioNao = document.querySelector('input[name="necessita_auxilio"][value="Não"]');
         if (radioNao) {
@@ -806,6 +692,7 @@
         form.elements.colaborador_id.value = colaborador.value;
         if (form.elements.status_rotina) {
             form.elements.status_rotina.value = document.getElementById('situacaoRotina').value;
+            form.elements.observacao_geral.value = document.getElementById('observacaoGeralRotina').value;
         }
 
         const inputJson = form.querySelector('#tarefasJsonInput');

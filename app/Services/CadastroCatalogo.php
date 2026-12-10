@@ -21,14 +21,16 @@ class CadastroCatalogo
     /**
      * @param  array<string, mixed>  $dados
      * @param  list<int|string>  $unidades
+     * @param  list<int|string>  $ferramentas
      */
-    public function salvar(User $usuario, string $tabela, ?int $id, array $dados, array $unidades, string $recurso): void
+    public function salvar(User $usuario, string $tabela, ?int $id, array $dados, array $unidades, string $recurso, array $ferramentas = []): void
     {
         $chave = ConsultaRotinas::CHAVES_CATALOGO[$tabela];
         $unidades = array_map('intval', $unidades);
+        $ferramentas = array_map('intval', $ferramentas);
         $campo = $tabela === 'locais' ? 'id_empresa' : 'id_empresas';
 
-        DB::transaction(function () use ($usuario, $tabela, $chave, $id, $dados, $unidades, $campo, $recurso): void {
+        DB::transaction(function () use ($usuario, $tabela, $chave, $id, $dados, $unidades, $campo, $recurso, $ferramentas): void {
             $empresas = $this->consulta->empresas($usuario)->pluck('id_empresa')->map(fn ($id): int => (int) $id)->all();
             if (array_diff($unidades, $empresas) !== []) {
                 throw ValidationException::withMessages([$campo => 'Selecione apenas unidades às quais você tem acesso.']);
@@ -59,8 +61,13 @@ class CadastroCatalogo
             if (array_key_exists($recurso, $dados)) {
                 $this->impedirNomeDuplicado($tabela, $chave, $recurso, (string) $dados[$recurso], $id, $unidades);
             }
-            if ($tabela === 'tarefas' && filled($dados['id_ferramenta'] ?? null)) {
-                $this->validarFerramenta((int) $dados['id_ferramenta'], $unidades, $anterior, $atuais);
+            $ferramentasAtuais = [];
+            if ($tabela === 'tarefas') {
+                if ($id !== null) {
+                    $ferramentasAtuais = DB::table('tarefas_ferramentas')->where('id_tarefa', $id)
+                        ->orderBy('id_ferramenta')->pluck('id_ferramenta')->map(fn ($id): int => (int) $id)->all();
+                }
+                $this->validarFerramentas($ferramentas, $unidades, $ferramentasAtuais, $atuais);
             }
 
             $removidas = array_values(array_diff($atuais, $unidades));
@@ -85,6 +92,14 @@ class CadastroCatalogo
                 ));
             }
 
+            if ($tabela === 'tarefas') {
+                $this->sincronizarFerramentas($id, $ferramentas, $ferramentasAtuais);
+                $dados['id_ferramentas'] = $ferramentas;
+                if ($anterior !== null) {
+                    $anterior['id_ferramentas'] = $ferramentasAtuais;
+                }
+            }
+
             AuditoriaService::registrar(
                 $anterior === null ? 'CREATE' : 'UPDATE',
                 $tabela,
@@ -98,17 +113,46 @@ class CadastroCatalogo
     }
 
     /**
+     * @param  list<int>  $ferramentas
      * @param  list<int>  $unidades
+     * @param  list<int>  $ferramentasAtuais
+     * @param  list<int>  $unidadesAtuais
+     */
+    private function validarFerramentas(array $ferramentas, array $unidades, array $ferramentasAtuais, array $unidadesAtuais): void
+    {
+        if ($ferramentas === []) {
+            return;
+        }
+
+        $permitidas = DB::table('ferramentas')->whereIntegerInRaw('id_ferramenta', $ferramentas)
+            ->orderBy('id_ferramenta')->lockForUpdate()->pluck('status', 'id_ferramenta')->filter()->keys()->all();
+        $vinculadas = DB::table('ferramentas_empresas')->whereIntegerInRaw('id_ferramenta', $ferramentas)
+            ->whereIntegerInRaw('id_empresa', $unidades)->distinct()->pluck('id_ferramenta')->all();
+        if (array_diff($unidades, $unidadesAtuais) === []) {
+            $permitidas = [...$permitidas, ...$ferramentasAtuais];
+        }
+
+        if (array_diff($ferramentas, $permitidas) !== [] || array_diff($ferramentas, $vinculadas) !== []) {
+            throw ValidationException::withMessages(['id_ferramenta' => 'Selecione apenas ferramentas ativas das unidades da tarefa.']);
+        }
+    }
+
+    /**
+     * @param  list<int>  $ferramentas
      * @param  list<int>  $atuais
      */
-    private function validarFerramenta(int $id, array $unidades, ?array $anterior, array $atuais): void
+    private function sincronizarFerramentas(int $id, array $ferramentas, array $atuais): void
     {
-        $ferramenta = DB::table('ferramentas')->where('id_ferramenta', $id)->lockForUpdate()->first(['status']);
-        $vinculada = DB::table('ferramentas_empresas')->where('id_ferramenta', $id)->whereIn('id_empresa', $unidades)->exists();
-        $mantida = (int) ($anterior['id_ferramenta'] ?? 0) === $id && array_diff($unidades, $atuais) === [];
+        $removidas = array_diff($atuais, $ferramentas);
+        if ($removidas !== []) {
+            DB::table('tarefas_ferramentas')->where('id_tarefa', $id)->whereIntegerInRaw('id_ferramenta', $removidas)->delete();
+        }
 
-        if (! $ferramenta || (! $ferramenta->status && ! $mantida) || ! $vinculada) {
-            throw ValidationException::withMessages(['id_ferramenta' => 'Selecione uma ferramenta ativa de uma das unidades da tarefa.']);
+        foreach (array_chunk(array_diff($ferramentas, $atuais), 500) as $novas) {
+            DB::table('tarefas_ferramentas')->insert(array_map(
+                fn (int $ferramenta): array => ['id_tarefa' => $id, 'id_ferramenta' => $ferramenta],
+                $novas,
+            ));
         }
     }
 
@@ -149,8 +193,8 @@ class CadastroCatalogo
     private function verificarDependencias(string $tabela, string $chave, int $id, array $unidades, string $campo): void
     {
         $vinculada = $tabela === 'ferramentas'
-            ? DB::table('tarefas as t')->join('tarefas_empresas as v', 't.id_tarefa', '=', 'v.id_tarefa')
-                ->where('t.id_ferramenta', $id)->whereIn('v.id_empresa', $unidades)->exists()
+            ? DB::table('tarefas_ferramentas as tf')->join('tarefas_empresas as v', 'tf.id_tarefa', '=', 'v.id_tarefa')
+                ->where('tf.id_ferramenta', $id)->whereIn('v.id_empresa', $unidades)->exists()
             : DB::table('rotinas')->where($chave, $id)->whereIn('id_empresa', $unidades)->exists();
 
         if ($vinculada) {

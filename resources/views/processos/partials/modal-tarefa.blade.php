@@ -58,16 +58,13 @@
                 </div>
             </div>
 
-            <div>
-                <label for="id_ferramenta" class="mb-2 block text-xs font-bold tracking-wider text-[#1e2d3d] uppercase">Ferramenta</label>
-                <select name="id_ferramenta" id="id_ferramenta" class="w-full rounded-2xl border border-gray-300 bg-white px-4 py-3.5 text-sm text-gray-800 focus:border-[#1e2d3d] focus:outline-none">
-                    <option value="">Nenhuma ferramenta</option>
-                    @foreach ($ferramentas as $ferramenta)
-                        <option value="{{ $ferramenta->id_ferramenta }}" data-unidades="{{ implode(',', $ferramenta->ids_empresas) }}"
-                                data-ativa="{{ (int) $ferramenta->status }}">{{ $ferramenta->ferramenta }}{{ $ferramenta->status ? '' : ' (inativa)' }}</option>
-                    @endforeach
-                </select>
-            </div>
+            <x-seletor-multiplo id="seletorFerramentasTarefa" name="id_ferramenta[]" rotulo="Ferramentas" placeholder="Selecionar ferramentas"
+                    mensagem-vazia="Nenhuma ferramenta disponível nas unidades selecionadas." maiusculo>
+                @foreach ($ferramentas as $ferramenta)
+                    <option value="{{ $ferramenta->id_ferramenta }}" data-unidades="{{ implode(',', $ferramenta->ids_empresas) }}"
+                            data-ativa="{{ (int) $ferramenta->status }}">{{ $ferramenta->ferramenta }}{{ $ferramenta->status ? '' : ' (inativa)' }}</option>
+                @endforeach
+            </x-seletor-multiplo>
 
             <div>
                 <x-seletor-icone name="icone" value="📋" />
@@ -142,23 +139,26 @@
 <script>
     (function () {
         const formulario = document.querySelector('#taskModal form');
-        const selectFerramenta = formulario.elements.id_ferramenta;
+        const seletorFerramentas = configurarSeletorMultiplo(document.getElementById('seletorFerramentasTarefa'));
 
         function filtrarFerramentas() {
             const unidades = [...formulario.querySelectorAll('[data-unidade-cadastro]:checked')].map(campo => campo.value);
-            for (const opcao of selectFerramenta.options) {
-                if (!opcao.value) continue;
+            for (const opcao of seletorFerramentas.campo.options) {
                 const vinculadas = opcao.dataset.unidades.split(',');
                 const ativa = opcao.dataset.ativa === '1' || (opcao.selected && formulario.elements.id.value);
                 opcao.disabled = opcao.hidden = !ativa || !unidades.some(id => vinculadas.includes(id));
+                if (opcao.disabled) opcao.selected = false;
             }
-            if (selectFerramenta.selectedOptions[0]?.disabled) selectFerramenta.value = '';
+            seletorFerramentas.atualizar();
         }
 
         formulario.addEventListener('change', (evento) => {
             if (evento.target.matches('[data-unidade-cadastro]')) filtrarFerramentas();
         });
-        formulario.addEventListener('reset', () => setTimeout(filtrarFerramentas, 0));
+        formulario.addEventListener('reset', () => {
+            seletorFerramentas.definirAberto(false);
+            setTimeout(filtrarFerramentas, 0);
+        });
         filtrarFerramentas();
 
         const CORES_MAP = {
