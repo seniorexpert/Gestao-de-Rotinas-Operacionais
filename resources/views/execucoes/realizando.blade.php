@@ -39,7 +39,10 @@
                 </div>
                 <div class="col-span-2">
                     <dt class="mb-1 text-xs text-[#64748b]">Morador</dt>
-                    <dd class="break-words font-bold">{{ $execucao->morador ?: 'Não informado' }}</dd>
+                    <dd class="flex items-center gap-3">
+                        <x-foto-morador :nome="$execucao->morador" class="h-12 w-12" />
+                        <span class="min-w-0 break-words font-bold">{{ $execucao->morador ?: 'Não informado' }}</span>
+                    </dd>
                 </div>
                 @if ($execucao->ferramenta)
                     <div class="col-span-2 border-t border-slate-100 pt-3">

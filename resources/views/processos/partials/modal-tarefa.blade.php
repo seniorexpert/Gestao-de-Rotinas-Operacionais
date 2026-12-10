@@ -30,6 +30,15 @@
             </div>
 
             <div>
+                <label for="setor_tarefa" class="mb-2 block text-xs font-bold tracking-wider text-[#1e2d3d] uppercase">Setor</label>
+                <select name="setor" id="setor_tarefa" required class="w-full rounded-2xl border border-gray-300 bg-white px-4 py-3.5 text-sm text-gray-800 focus:border-[#1e2d3d] focus:outline-none">
+                    @foreach (\App\Http\Controllers\TarefasController::SETORES as $setor)
+                        <option value="{{ $setor }}">{{ $setor }}</option>
+                    @endforeach
+                </select>
+            </div>
+
+            <div>
                 <label class="mb-2 block text-xs font-bold tracking-wider text-[#1e2d3d] uppercase">Duração</label>
                 <div class="relative flex items-center">
                 <input 

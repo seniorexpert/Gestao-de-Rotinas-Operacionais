@@ -29,6 +29,11 @@ class RotinasFinalizadasController extends Controller
         'nao_realizada' => 'Tarefas Não Realizadas',
     ];
 
+    private const STATUS = [
+        'concluida' => 'Realizadas',
+        'nao_realizada' => 'Não realizadas',
+    ];
+
     private const TIPOS_VERIFICADOS = [
         'acompanhamento' => 'atraso',
         'auxilio' => 'auxilio',
@@ -57,6 +62,8 @@ class RotinasFinalizadasController extends Controller
             'registros' => $registros,
             'filtros' => $filtros,
             'processo' => $processo,
+            'status' => self::STATUS,
+            'exibirStatus' => ! isset(self::TIPOS_VERIFICADOS[$processo]),
             'rotuloResultado' => isset(self::TIPOS_VERIFICADOS[$processo]) ? 'Ação realizada' : 'Justificativa',
             'processos' => $request->user()->can('visualizar-modulo', 'acompanhamento')
                 ? self::PROCESSOS : array_diff_key(self::PROCESSOS, self::TIPOS_VERIFICADOS),
@@ -111,8 +118,10 @@ class RotinasFinalizadasController extends Controller
             ->cursor()->map(fn (stdClass $registro): stdClass => $this->apresentar($registro, $processo));
         $rotuloResultado = isset(self::TIPOS_VERIFICADOS[$processo]) ? 'Ação realizada' : 'Justificativa';
 
-        return response()->streamDownload(function () use ($registros, $rotuloResultado): void {
-            echo view('relatorios.rotinas-finalizadas-exportacao', compact('registros', 'rotuloResultado'))->render();
+        $exibirStatus = ! isset(self::TIPOS_VERIFICADOS[$processo]);
+
+        return response()->streamDownload(function () use ($registros, $rotuloResultado, $exibirStatus): void {
+            echo view('relatorios.rotinas-finalizadas-exportacao', compact('registros', 'rotuloResultado', 'exibirStatus'))->render();
         }, 'relatorio-rotinas-finalizadas-'.now(ExecucoesDiarias::FUSO)->toDateString().'.xls', [
             'Content-Type' => 'application/vnd.ms-excel; charset=utf-8',
         ]);
@@ -145,8 +154,9 @@ class RotinasFinalizadasController extends Controller
                     ->addSelect('v.recebido_em', 'e.justificativa_nao_realizada as justificativa_origem');
             }
         } else {
-            $consulta->where('r.tipo_rotina', $processo)->where('e.status', 'concluida')
-                ->addSelect('e.comentario_conclusao as resultado_finalizacao', 'e.justificativa as justificativa_legada', 'e.foto_conclusao');
+            $consulta->where('r.tipo_rotina', $processo)->whereIn('e.status', array_keys(self::STATUS))
+                ->addSelect('e.comentario_conclusao as resultado_finalizacao', 'e.justificativa as justificativa_legada',
+                    'e.justificativa_nao_realizada', 'e.foto_conclusao');
         }
 
         $consulta->whereNotNull($encerradoEm)
@@ -172,17 +182,19 @@ class RotinasFinalizadasController extends Controller
         return $registro;
     }
 
-    /** @return array{processo?: string, data_inicio?: string, data_fim?: string, grupo?: int, colaborador?: string} */
+    /** @return array{processo?: string, status?: string, data_inicio?: string, data_fim?: string, grupo?: int, colaborador?: string} */
     private function filtros(Request $request): array
     {
         $dados = $request->validate([
             'processo' => ['nullable', 'string', Rule::in(array_keys(self::PROCESSOS))],
+            'status' => ['nullable', 'string', Rule::in(array_keys(self::STATUS))],
             'data_inicio' => ['nullable', 'date_format:Y-m-d'],
             'data_fim' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('data_inicio'), 'after_or_equal:data_inicio')],
             'grupo' => ['nullable', 'integer', 'min:1'],
             'colaborador' => ['nullable', 'string', 'max:255'],
         ], [
             'processo.in' => 'Selecione um tipo de processo válido.',
+            'status.in' => 'Selecione um status válido.',
             'data_inicio.date_format' => 'Informe uma data inicial válida.',
             'data_fim.date_format' => 'Informe uma data final válida.',
             'data_fim.after_or_equal' => 'A data final deve ser igual ou posterior à inicial.',
@@ -190,6 +202,7 @@ class RotinasFinalizadasController extends Controller
 
         return array_filter([
             'processo' => ($dados['processo'] ?? ExecucoesDiarias::TIPO_DIARIA) === ExecucoesDiarias::TIPO_DIARIA ? null : $dados['processo'],
+            'status' => isset(self::TIPOS_VERIFICADOS[$dados['processo'] ?? '']) ? null : ($dados['status'] ?? null),
             'data_inicio' => $dados['data_inicio'] ?? null,
             'data_fim' => $dados['data_fim'] ?? null,
             'grupo' => isset($dados['grupo']) ? (int) $dados['grupo'] : null,
@@ -197,10 +210,11 @@ class RotinasFinalizadasController extends Controller
         ], filled(...));
     }
 
-    /** @param array{processo?: string, data_inicio?: string, data_fim?: string, grupo?: int, colaborador?: string} $filtros */
+    /** @param array{processo?: string, status?: string, data_inicio?: string, data_fim?: string, grupo?: int, colaborador?: string} $filtros */
     private function filtrar(Builder $consulta, array $filtros): Builder
     {
         return $consulta
+            ->when(isset($filtros['status']), fn (Builder $itens) => $itens->where('status', $filtros['status']))
             ->when(isset($filtros['data_inicio']), fn (Builder $itens) => $itens->where('encerrado_em', '>=',
                 CarbonImmutable::parse($filtros['data_inicio'], ExecucoesDiarias::FUSO)->utc()))
             ->when(isset($filtros['data_fim']), fn (Builder $itens) => $itens->where('encerrado_em', '<',
@@ -214,7 +228,12 @@ class RotinasFinalizadasController extends Controller
     {
         $registro->processo_nome = self::PROCESSOS[$processo];
         $registro->verificado = isset(self::TIPOS_VERIFICADOS[$processo]);
-        $registro->situacao = $registro->verificado ? 'Verificada' : 'Concluída';
+        $registro->nao_realizada = ! $registro->verificado && $registro->status === 'nao_realizada';
+        $registro->situacao = match (true) {
+            $registro->verificado => 'Verificada',
+            $registro->nao_realizada => 'Não realizada',
+            default => 'Realizada',
+        };
         $registro->finalizado_em = $this->dataLocal($registro->encerrado_em);
         if ($registro->verificado) {
             $inicio = $this->recebimento($registro);
@@ -224,7 +243,7 @@ class RotinasFinalizadasController extends Controller
             $inicio = $registro->iniciado_em ? $this->dataLocal($registro->iniciado_em) : null;
             $planejado = $this->sla->duracaoPrevista($registro);
         }
-        $executado = $inicio && $inicio <= $registro->finalizado_em
+        $executado = ! $registro->nao_realizada && $inicio && $inicio <= $registro->finalizado_em
             ? (int) $inicio->diffInSeconds($registro->finalizado_em)
             : null;
         $registro->tempo_execucao = $executado === null ? null : $this->formatarDuracao($executado);
@@ -234,8 +253,11 @@ class RotinasFinalizadasController extends Controller
         $registro->local = trim((string) $registro->local_rotina) ?: (trim((string) $registro->local_cadastrado) ?: 'Não informado');
         $registro->morador = trim((string) $registro->morador) ?: 'Não informado';
         $registro->finalizador = $registro->finalizador ?? 'Não registrado';
-        $registro->justificativa = filled($registro->resultado_finalizacao)
-            ? $registro->resultado_finalizacao : ($registro->justificativa_legada ?? null);
+        $registro->justificativa = match (true) {
+            $registro->nao_realizada => $registro->justificativa_nao_realizada,
+            filled($registro->resultado_finalizacao) => $registro->resultado_finalizacao,
+            default => $registro->justificativa_legada ?? null,
+        };
 
         return $registro;
     }

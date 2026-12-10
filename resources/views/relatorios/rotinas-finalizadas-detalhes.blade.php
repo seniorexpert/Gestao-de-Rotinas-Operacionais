@@ -8,8 +8,12 @@
 
 @section('content')
     @php
-        $mostrarComprovacao = ! $registro->verificado;
-        $tituloResultado = $registro->verificado ? 'Ação realizada' : 'Justificativa da finalização';
+        $mostrarComprovacao = ! $registro->verificado && ! $registro->nao_realizada;
+        $tituloResultado = match (true) {
+            $registro->verificado => 'Ação realizada',
+            $registro->nao_realizada => 'Justificativa da não realização',
+            default => 'Justificativa da finalização',
+        };
     @endphp
     <div class="text-[#17384b]">
         <a href="{{ $voltar }}" class="mb-3 inline-flex items-center gap-2 rounded-lg px-2 py-1 text-sm font-semibold transition-colors hover:bg-[#f8f5ef]">
@@ -21,7 +25,7 @@
                 Detalhes do Registro
             </h1>
             <div class="mt-2.5 flex flex-wrap items-center gap-2 text-xs font-bold">
-                <span class="rounded-full bg-emerald-50 px-3.5 py-1 text-emerald-800">{{ $registro->situacao }}</span>
+                <span @class(['rounded-full px-3.5 py-1', 'bg-rose-50 text-rose-800' => $registro->nao_realizada, 'bg-emerald-50 text-emerald-800' => ! $registro->nao_realizada])>{{ $registro->situacao }}</span>
                 <span class="rounded-lg bg-[#f8f5ef] px-2.5 py-1 text-[#536b7b]">{{ $registro->processo_nome }}</span>
                 <span class="rounded-lg bg-[#f8f5ef] px-2.5 py-1 tabular-nums text-[#536b7b]">ID #{{ $registro->id_item }}</span>
             </div>
@@ -69,7 +73,7 @@
                         @endif
                     </div>
                     <div class="min-w-0">
-                        <dt class="mb-1 text-xs text-[#536b7b]">{{ $registro->verificado ? 'Colaborador(a) que verificou' : 'Colaborador(a) que finalizou' }}</dt>
+                        <dt class="mb-1 text-xs text-[#536b7b]">{{ $registro->verificado ? 'Colaborador(a) que verificou' : ($registro->nao_realizada ? 'Colaborador(a) que encerrou' : 'Colaborador(a) que finalizou') }}</dt>
                         <dd class="break-words font-bold">{{ $registro->finalizador }}</dd>
                         @if ($registro->grupo_finalizador)
                             <dd class="text-xs text-[#536b7b]">{{ $registro->grupo_finalizador }}</dd>

@@ -61,7 +61,7 @@ class PermissaoAcessoTest extends TestCase
         $this->put($regrasIndividuais, ['regras' => ['tarefas' => '2', 'locais' => '0', 'monitoramento' => '1']])->assertSessionHasNoErrors();
         $this->actingAs($colaborador)->get(route('relatorios.tarefas'))->assertOk()->assertSeeText('Novo registro');
         $this->post(route('tarefas.store'), [
-            'nome_tarefa' => 'Conferir materiais', 'tempo_tarefa' => '5', 'status_tarefa' => 'Ativa', 'id_empresas' => [$unidade->getKey()],
+            'nome_tarefa' => 'Conferir materiais', 'setor' => 'Limpeza', 'tempo_tarefa' => '5', 'status_tarefa' => 'Ativa', 'id_empresas' => [$unidade->getKey()],
         ])->assertSessionHas('success');
         $this->get(route('relatorios.locais'))->assertForbidden();
         $this->get(route('monitoramento.index'))->assertOk()->assertDontSeeText('Atribuir tarefa');

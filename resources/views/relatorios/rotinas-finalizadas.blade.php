@@ -32,7 +32,7 @@
 
         <form method="GET" action="{{ route('relatorios.rotinas-finalizadas') }}" role="search"
               aria-label="Filtros de rotinas finalizadas"
-              class="mb-4 grid items-end gap-2.5 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.6fr)_auto]">
+              class="mb-4 grid items-end gap-2.5 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.6fr)_auto]">
             <div class="min-w-0 sm:col-span-2 xl:col-span-1">
                 <label for="finalizadas-processo" class="mb-1 block text-[0.8125rem] font-semibold">Tipo de processo</label>
                 <div class="relative">
@@ -53,6 +53,19 @@
                 <div class="min-w-0">
                     <label for="finalizadas-fim" class="mb-1 block text-[0.8125rem] font-semibold">Data final</label>
                     <input id="finalizadas-fim" name="data_fim" type="date" value="{{ $filtros['data_fim'] ?? '' }}" class="{{ $campo }}">
+                </div>
+            </div>
+
+            <div class="min-w-0">
+                <label for="finalizadas-status" class="mb-1 block text-[0.8125rem] font-semibold">Status</label>
+                <div class="relative">
+                    <select id="finalizadas-status" name="status" class="{{ $campo }} appearance-none pr-8 disabled:opacity-50" @disabled(! $exibirStatus)>
+                        <option value="">Todos</option>
+                        @foreach ($status as $valor => $rotulo)
+                            <option value="{{ $valor }}" @selected(($filtros['status'] ?? null) === $valor)>{{ $rotulo }}</option>
+                        @endforeach
+                    </select>
+                    <i class="fa-solid fa-chevron-down pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[0.65rem]" aria-hidden="true"></i>
                 </div>
             </div>
 
@@ -123,16 +136,21 @@
                         <li>
                             <a href="{{ route('relatorios.rotinas-finalizadas.detalhes', ['id' => $registro->id_item] + $contexto) }}"
                                class="group block rounded-2xl border border-[#e8d6bf] bg-white p-4 shadow-sm transition-colors hover:bg-[#fbf9f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#17384b]">
-                                <time datetime="{{ $registro->finalizado_em->toIso8601String() }}" class="flex flex-wrap items-center gap-2 text-xs font-semibold">
-                                    <span class="rounded-full bg-[#e4eef1] px-3 py-1 font-bold tabular-nums">{{ $registro->finalizado_em->format('H:i') }}</span>
-                                    <span>{{ ucfirst($registro->finalizado_em->dayName) }} · {{ $registro->finalizado_em->format('d/m/Y') }}</span>
-                                </time>
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <time datetime="{{ $registro->finalizado_em->toIso8601String() }}" class="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                                        <span class="rounded-full bg-[#e4eef1] px-3 py-1 font-bold tabular-nums">{{ $registro->finalizado_em->format('H:i') }}</span>
+                                        <span>{{ ucfirst($registro->finalizado_em->dayName) }} · {{ $registro->finalizado_em->format('d/m/Y') }}</span>
+                                    </time>
+                                    @if ($exibirStatus)
+                                        <span @class(['rounded-full px-2.5 py-1 text-xs font-bold', 'bg-rose-50 text-rose-800' => $registro->nao_realizada, 'bg-emerald-50 text-emerald-800' => ! $registro->nao_realizada])>{{ $registro->situacao }}</span>
+                                    @endif
+                                </div>
                                 <div class="my-3 border-b border-[#efe6d9] pb-3">
                                     @include('relatorios.partials.tarefa-rotina-finalizada', ['registro' => $registro])
                                 </div>
                                 <dl class="grid grid-cols-2 gap-3 text-sm">
                                     <div class="col-span-2 min-w-0">
-                                        <dt class="text-xs text-[#536b7b]">{{ $registro->verificado ? 'Colaborador(a) que verificou' : 'Colaborador(a) que finalizou' }}</dt>
+                                        <dt class="text-xs text-[#536b7b]">{{ $registro->verificado ? 'Colaborador(a) que verificou' : ($registro->nao_realizada ? 'Colaborador(a) que encerrou' : 'Colaborador(a) que finalizou') }}</dt>
                                         <dd class="break-words font-bold">{{ $registro->finalizador }}</dd>
                                         @if ($registro->grupo_finalizador)
                                             <dd class="text-xs text-[#536b7b]">{{ $registro->grupo_finalizador }}</dd>
@@ -167,10 +185,13 @@
                         <table class="w-full table-fixed text-left text-sm">
                             <thead class="border-b border-[#e8d6bf] bg-[#f8f5ef] text-xs font-bold uppercase tracking-wide text-[#536b7b]">
                                 <tr>
-                                    <th scope="col" class="w-[16%] px-4 py-3.5">Finalizado em</th>
-                                    <th scope="col" class="w-[17%] px-4 py-3.5">Colaborador(a)</th>
-                                    <th scope="col" class="w-[29%] px-4 py-3.5">Tarefa</th>
-                                    <th scope="col" class="w-[16%] px-4 py-3.5">Tempo de execução</th>
+                                    <th scope="col" class="w-[15%] px-4 py-3.5">Finalizado em</th>
+                                    <th scope="col" class="w-[15%] px-4 py-3.5">Colaborador(a)</th>
+                                    <th scope="col" @class(['px-4 py-3.5', 'w-[24%]' => $exibirStatus, 'w-[29%]' => ! $exibirStatus])>Tarefa</th>
+                                    @if ($exibirStatus)
+                                        <th scope="col" class="w-[13%] px-4 py-3.5">Status</th>
+                                    @endif
+                                    <th scope="col" class="w-[14%] px-4 py-3.5">Tempo de execução</th>
                                     <th scope="col" class="px-4 py-3.5">{{ $rotuloResultado }}</th>
                                 </tr>
                             </thead>
@@ -199,6 +220,11 @@
                                                 @include('relatorios.partials.tarefa-rotina-finalizada', ['registro' => $registro])
                                             </a>
                                         </td>
+                                        @if ($exibirStatus)
+                                            <td class="px-4 py-3.5 align-middle">
+                                                <span @class(['inline-flex rounded-full px-2.5 py-1 text-xs font-bold', 'bg-rose-50 text-rose-800' => $registro->nao_realizada, 'bg-emerald-50 text-emerald-800' => ! $registro->nao_realizada])>{{ $registro->situacao }}</span>
+                                            </td>
+                                        @endif
                                         <td class="px-4 py-3.5 align-middle tabular-nums">
                                             <span @class(['block font-bold', 'text-rose-700' => $registro->acima_do_planejado])>{{ $registro->tempo_execucao ?? '—' }}</span>
                                             <span class="mt-0.5 block text-xs text-[#536b7b]">Planejado {{ $registro->tempo_planejado ?? '—' }}</span>
@@ -244,6 +270,7 @@
     <script>
         (() => {
             const processo = document.getElementById('finalizadas-processo');
+            const status = document.getElementById('finalizadas-status');
             const grupo = document.getElementById('finalizadas-grupo');
             const colaborador = document.getElementById('finalizadas-colaborador');
 
@@ -259,6 +286,8 @@
             };
 
             processo.addEventListener('change', () => {
+                status.value = '';
+                status.disabled = !['diaria', 'emergencial'].includes(processo.value);
                 grupo.value = '';
                 colaborador.value = '';
                 atualizarColaboradores();

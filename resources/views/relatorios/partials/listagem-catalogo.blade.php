@@ -37,7 +37,7 @@
             </thead>
             <tbody>
                 @foreach ($registros as $registro)
-                    <tr class="border-b border-[#f0e9df]" data-id-registro="{{ $registro['id'] }}" data-situacao="{{ $registro['ativo'] ? '1' : '0' }}">
+                    <tr class="border-b border-[#f0e9df]" data-id-registro="{{ $registro['id'] }}" data-situacao="{{ $registro['ativo'] ? '1' : '0' }}" data-setor="{{ $registro['setor'] ?? '' }}">
                         <td class="px-4 py-4 font-semibold tabular-nums text-[#536b7b]">#{{ $registro['id'] }}</td>
                         <td class="px-4 py-4">
                             <div class="flex min-w-0 items-center gap-3">

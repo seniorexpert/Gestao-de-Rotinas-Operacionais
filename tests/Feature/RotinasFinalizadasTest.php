@@ -79,14 +79,14 @@ class RotinasFinalizadasTest extends TestCase
         $this->execucao($unidade, $ana, 'Aferição no dia seguinte', ['concluido_em' => '2026-11-25 03:00:00']);
         $this->execucao($unidade, $ana, 'Aferição de outro grupo', ['id_usuario_conclusao' => $bia->getKey()]);
         $this->execucao($unidade, $ana, 'Aferição de outro finalizador', ['id_usuario_conclusao' => $caio->getKey()]);
-        $this->execucao($unidade, $ana, 'Aferição não realizada', ['status' => 'nao_realizada']);
+        $this->execucao($unidade, $ana, 'Aferição em andamento', ['status' => 'em_andamento']);
 
         $lista = route('relatorios.rotinas-finalizadas', $filtros);
         $exportacao = route('relatorios.rotinas-finalizadas.exportar', $filtros);
         $this->actingAs($ana)->get($lista)->assertOk()
             ->assertSee($exportacao)->assertSeeText(['1 registro encontrado', 'Aferição na data filtrada'])
             ->assertDontSeeText(['Aferição antes do dia', 'Aferição no dia seguinte', 'Aferição de outro grupo',
-                'Aferição de outro finalizador', 'Aferição não realizada']);
+                'Aferição de outro finalizador', 'Aferição em andamento']);
 
         $planilha = $this->get($exportacao)->assertDownload()->streamedContent();
         $this->assertStringContainsString('Aferição na data filtrada', $planilha);
@@ -113,10 +113,10 @@ class RotinasFinalizadasTest extends TestCase
         ]);
         $permitida = $this->execucao($centro, $responsavel, 'Tarefa da unidade centro', ['foto_conclusao' => $foto]);
         $foraDaUnidade = $this->execucao($sul, $externo, 'Tarefa da unidade sul', ['foto_conclusao' => $foto]);
-        $naoConcluida = $this->execucao($centro, $responsavel, 'Tarefa não realizada', ['foto_conclusao' => $foto, 'status' => 'nao_realizada']);
+        $naoConcluida = $this->execucao($centro, $responsavel, 'Tarefa em andamento', ['foto_conclusao' => $foto, 'status' => 'em_andamento']);
 
         $this->actingAs($visualizador)->get(route('relatorios.rotinas-finalizadas'))->assertOk()
-            ->assertSeeText('Tarefa da unidade centro')->assertDontSeeText(['Tarefa da unidade sul', 'Bia Sul', 'Tarefa não realizada']);
+            ->assertSeeText('Tarefa da unidade centro')->assertDontSeeText(['Tarefa da unidade sul', 'Bia Sul', 'Tarefa em andamento']);
         $this->get(route('execucoes.foto', $permitida))->assertForbidden();
         $this->get(route('relatorios.rotinas-finalizadas.foto', $permitida))->assertOk();
 
@@ -164,7 +164,7 @@ class RotinasFinalizadasTest extends TestCase
 
         $this->get(route('relatorios.rotinas-finalizadas'))->assertOk()
             ->assertSee('value="diaria" selected', false)->assertSeeText('Conferência do plantão')
-            ->assertDontSeeText(['Atendimento urgente', 'Entrega interrompida']);
+            ->assertSeeText('Entrega interrompida')->assertDontSeeText('Atendimento urgente');
 
         $emergenciais = ['processo' => 'emergencial'];
         $detalhe = route('relatorios.rotinas-finalizadas.detalhes', ['id' => $urgente] + $emergenciais);
@@ -172,7 +172,7 @@ class RotinasFinalizadasTest extends TestCase
         $this->get(route('relatorios.rotinas-finalizadas', $emergenciais))->assertOk()
             ->assertSee($detalhe)->assertSeeText(['1 registro encontrado', 'Atendimento urgente'])
             ->assertDontSeeText('Conferência do plantão');
-        $this->get($detalhe)->assertOk()->assertSee($urlFoto)->assertSeeText(['Concluída', 'Tarefas Emergenciais']);
+        $this->get($detalhe)->assertOk()->assertSee($urlFoto)->assertSeeText(['Realizada', 'Tarefas Emergenciais']);
         $this->get($urlFoto)->assertOk()->assertStreamedContent(base64_decode(self::FOTO_PNG));
 
         $naoRealizadas = ['processo' => 'nao_realizada'];
@@ -252,6 +252,36 @@ class RotinasFinalizadasTest extends TestCase
         $this->actingAs($coordenador)->get($detalhe)->assertNotFound();
         $this->actingAs($externa)->get($detalhe)->assertNotFound();
         $this->actingAs($colaborador)->get($lista)->assertForbidden();
+    }
+
+    public function test_filtro_de_status_separa_realizadas_e_nao_realizadas_na_lista_detalhes_e_exportacao(): void
+    {
+        $unidade = Empresa::create(['empresa' => 'Unidade Centro']);
+        $colaborador = $this->usuario('Ana Centro', $unidade);
+        $this->execucao($unidade, $colaborador, 'Banho assistido');
+        $naoRealizada = $this->execucao($unidade, $colaborador, 'Caminhada no jardim', [
+            'status' => 'nao_realizada', 'comentario_conclusao' => null, 'justificativa_nao_realizada' => 'Chuva forte.',
+        ]);
+
+        $this->actingAs($colaborador)->get(route('relatorios.rotinas-finalizadas'))->assertOk()
+            ->assertSeeText(['2 registros encontrados', 'Banho assistido', 'Caminhada no jardim', 'Chuva forte.']);
+        $this->get(route('relatorios.rotinas-finalizadas', ['status' => 'concluida']))->assertOk()
+            ->assertSeeText(['1 registro encontrado', 'Banho assistido'])->assertDontSeeText('Caminhada no jardim');
+        $filtros = ['status' => 'nao_realizada'];
+        $this->get(route('relatorios.rotinas-finalizadas', $filtros))->assertOk()
+            ->assertSeeText(['1 registro encontrado', 'Caminhada no jardim', 'Não realizada'])
+            ->assertDontSeeText('Banho assistido')
+            ->assertViewHas('registros', fn ($registros) => $registros->first()->tempo_execucao === null);
+        $this->get(route('relatorios.rotinas-finalizadas.detalhes', ['id' => $naoRealizada] + $filtros))->assertOk()
+            ->assertSeeText(['Não realizada', 'Justificativa da não realização', 'Chuva forte.', 'Colaborador(a) que encerrou'])
+            ->assertDontSeeText('Foto de comprovação');
+
+        $planilha = $this->get(route('relatorios.rotinas-finalizadas.exportar', $filtros))->assertDownload()->streamedContent();
+        $this->assertStringContainsString('Não realizada', $planilha);
+        $this->assertStringContainsString('Chuva forte.', $planilha);
+        $this->assertStringNotContainsString('Banho assistido', $planilha);
+        $this->get(route('relatorios.rotinas-finalizadas', ['status' => 'pendente']))
+            ->assertSessionHasErrors(['status' => 'Selecione um status válido.']);
     }
 
     private function usuario(string $nome, Empresa $unidade, string $grupo = 'Cuidador', ?string $login = null): User

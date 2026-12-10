@@ -28,7 +28,10 @@
             </div>
             <div class="col-span-2">
                 <dt class="mb-1 text-xs text-[#64748b]">Morador</dt>
-                <dd id="modalMorador" class="break-words text-sm font-bold sm:text-base"></dd>
+                <dd class="flex items-center gap-3">
+                    <x-foto-morador id="modalFotoMorador" class="h-12 w-12" />
+                    <span id="modalMorador" class="min-w-0 break-words text-sm font-bold sm:text-base"></span>
+                </dd>
             </div>
             <div id="modalFerramentas" class="col-span-2 hidden border-t border-slate-100 pt-3">
                 <dt class="mb-2 text-xs text-[#64748b]">Ferramentas / Materiais</dt>
@@ -89,6 +92,7 @@
         preencher('modalHorario', data.horario);
         preencher('modalLocal', data.local);
         preencher('modalMorador', data.morador);
+        window.carregarFotoMorador?.(campo('modalFotoMorador'), data.morador);
         preencher('modalFerramenta', data.ferramenta);
         preencher('modalInstrucao', data.instrucao);
         preencher('modalObs', data.obs);

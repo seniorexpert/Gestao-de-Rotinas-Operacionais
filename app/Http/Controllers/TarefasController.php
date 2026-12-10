@@ -7,11 +7,14 @@ use App\Services\TextoEmTitulo;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class TarefasController extends Controller
 {
+    public const SETORES = ['Geral', 'Bem Estar', 'Cozinha', 'Manutenção', 'Recepção', 'Limpeza', 'Farmácia'];
+
     public function store(Request $request, CadastroCatalogo $catalogo): RedirectResponse
     {
         TextoEmTitulo::naRequisicao($request, 'nome_tarefa', 'descricao_tarefa');
@@ -22,12 +25,17 @@ class TarefasController extends Controller
             'cor_icone' => 'nullable|string|max:20',
             'tempo_tarefa' => 'required|numeric|min:0.01|max:1439.99',
             'status_tarefa' => 'required|in:Ativa,Inativa',
+            'setor' => ['required', 'string', Rule::in(self::SETORES)],
             'id_ferramenta' => 'nullable|integer|min:1',
             'id_empresas' => ['required', 'array', 'list', 'min:1'],
             'id_empresas.*' => ['required', 'integer', 'min:1', 'distinct'],
             'descricao_tarefa' => 'nullable|string',
             'manual_tarefa' => 'nullable|file|max:2048|mimes:pdf,doc,docx,odt,txt,png,jpg,jpeg,webp,xls,xlsx,csv,ods,ppt,pptx',
-        ], ['id_empresas.required' => 'Selecione pelo menos uma unidade.']);
+        ], [
+            'id_empresas.required' => 'Selecione pelo menos uma unidade.',
+            'setor.required' => 'Selecione o setor.',
+            'setor.in' => 'Selecione um setor válido.',
+        ]);
 
         $segundos = (int) round($dados['tempo_tarefa'] * 60);
         $caminho = $request->file('manual_tarefa')?->store('arquivos_tarefas', 'public');
@@ -37,6 +45,7 @@ class TarefasController extends Controller
 
         $registro = [
             'tarefa' => $dados['nome_tarefa'],
+            'setor' => $dados['setor'],
             'tempo_realizar_tarefa' => sprintf('%02d:%02d:%02d', intdiv($segundos, 3600), intdiv($segundos % 3600, 60), $segundos % 60),
             'status' => $dados['status_tarefa'] === 'Ativa',
             'id_ferramenta' => $dados['id_ferramenta'] ?? null,

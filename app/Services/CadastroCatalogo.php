@@ -4,10 +4,18 @@ namespace App\Services;
 
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class CadastroCatalogo
 {
+    /** @var array<string, array{campo: string, existente: string, inativo: string}> */
+    private const NOMES = [
+        'tarefas' => ['campo' => 'nome_tarefa', 'existente' => 'uma tarefa chamada', 'inativo' => 'inativa'],
+        'ferramentas' => ['campo' => 'nome_ferramenta', 'existente' => 'uma ferramenta chamada', 'inativo' => 'inativa'],
+        'locais' => ['campo' => 'nome_local', 'existente' => 'um local chamado', 'inativo' => 'inativo'],
+    ];
+
     public function __construct(private ConsultaRotinas $consulta) {}
 
     /**
@@ -47,6 +55,9 @@ class CadastroCatalogo
                     throw ValidationException::withMessages([$campo => 'Este local está compartilhado no histórico. Cadastre um novo local para outra unidade.']);
                 }
                 $unidades = $atuais;
+            }
+            if (array_key_exists($recurso, $dados)) {
+                $this->impedirNomeDuplicado($tabela, $chave, $recurso, (string) $dados[$recurso], $id, $unidades);
             }
             if ($tabela === 'tarefas' && filled($dados['id_ferramenta'] ?? null)) {
                 $this->validarFerramenta((int) $dados['id_ferramenta'], $unidades, $anterior, $atuais);
@@ -99,6 +110,39 @@ class CadastroCatalogo
         if (! $ferramenta || (! $ferramenta->status && ! $mantida) || ! $vinculada) {
             throw ValidationException::withMessages(['id_ferramenta' => 'Selecione uma ferramenta ativa de uma das unidades da tarefa.']);
         }
+    }
+
+    /**
+     * Impede outro cadastro com o mesmo nome (sem diferenciar maiúsculas, acentos e espaços) nas mesmas unidades.
+     *
+     * @param  list<int>  $unidades
+     */
+    private function impedirNomeDuplicado(string $tabela, string $chave, string $coluna, string $nome, ?int $id, array $unidades): void
+    {
+        $nomeNormalizado = $this->normalizarNome($nome);
+
+        $existente = DB::table($tabela.' as c')
+            ->join($tabela.'_empresas as v', 'v.'.$chave, '=', 'c.'.$chave)
+            ->join('empresas as e', 'e.id_empresa', '=', 'v.id_empresa')
+            ->whereIn('v.id_empresa', $unidades)
+            ->when($id !== null, fn ($consulta) => $consulta->where('c.'.$chave, '<>', $id))
+            ->orderBy('e.empresa')
+            ->get(['c.'.$coluna.' as nome', 'c.status', 'e.empresa'])
+            ->first(fn (object $registro): bool => $this->normalizarNome((string) $registro->nome) === $nomeNormalizado);
+
+        if ($existente) {
+            ['campo' => $campo, 'existente' => $descricao, 'inativo' => $inativo] = self::NOMES[$tabela];
+            $situacao = $existente->status ? '' : " ({$inativo}, reative o cadastro existente)";
+
+            throw ValidationException::withMessages([
+                $campo => "Já existe {$descricao} \"{$existente->nome}\" na unidade {$existente->empresa}{$situacao}.",
+            ]);
+        }
+    }
+
+    private function normalizarNome(string $nome): string
+    {
+        return Str::of($nome)->ascii()->lower()->squish()->toString();
     }
 
     /** @param list<int> $unidades */

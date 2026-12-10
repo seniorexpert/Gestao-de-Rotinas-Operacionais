@@ -24,7 +24,9 @@
             'icone' => $icone,
             'cor_icone' => $corIcone,
             'ativo' => (bool) $tarefa->status,
+            'setor' => $tarefa->setor ?? '',
             'campos' => [
+                'Setor' => $tarefa->setor ?? '—',
                 'Duração' => $duracao ? substr($duracao, 0, 5) : 'Não informada',
                 'Ferramentas' => $tarefa->ferramenta ?? '—',
                 'Unidades' => $tarefa->unidades->pluck('empresa')->join(', ') ?: 'Sem unidade',
@@ -32,6 +34,7 @@
             'edicao' => $podeEditar && $tarefa->editavel ? [
                 'id' => $tarefa->id_tarefa,
                 'nome' => $tarefa->tarefa,
+                'setor' => $tarefa->setor ?? 'Geral',
                 'tempo' => ((int) $horas * 3600 + (int) $minutos * 60 + (int) $segundos) / 60,
                 'status' => $tarefa->status ? 'Ativa' : 'Inativa',
                 'descricao' => $tarefa->descricao,
@@ -51,10 +54,22 @@
     </div>
 
     <form id="filtrosTarefas" action="{{ route('relatorios.tarefas') }}" method="GET" role="search" aria-label="Filtros de tarefas"
-          class="mb-4 grid min-w-0 items-end gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(9rem,12rem)_auto_auto]">
+          class="mb-4 grid min-w-0 items-end gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(9rem,12rem)_minmax(9rem,12rem)_auto_auto]">
         <div class="min-w-0">
             <label for="filtroNomeTarefa" class="mb-1 block text-[0.8125rem] font-semibold">Nome da Tarefa</label>
             <input type="search" id="filtroNomeTarefa" placeholder="Buscar pelo nome..." class="{{ $classeCampo }} min-w-0 placeholder:text-[#64748b]">
+        </div>
+        <div class="min-w-0">
+            <label for="filtroSetorTarefa" class="mb-1 block text-[0.8125rem] font-semibold">Setor</label>
+            <div class="relative">
+                <select id="filtroSetorTarefa" data-filtro-setor class="{{ $classeCampo }} appearance-none pr-10">
+                    <option value="">Todos</option>
+                    @foreach (\App\Http\Controllers\TarefasController::SETORES as $setor)
+                        <option value="{{ $setor }}">{{ $setor }}</option>
+                    @endforeach
+                </select>
+                <i class="fa-solid fa-chevron-down pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[0.65rem]" aria-hidden="true"></i>
+            </div>
         </div>
         <div class="flex min-w-0 items-end gap-2 lg:contents">
             <div class="min-w-0 flex-1">
@@ -85,8 +100,8 @@
         'idMensagemVazia' => 'mensagemSemResultadoTarefas',
         'rotuloNome' => 'Nome da Tarefa',
         'rotuloLista' => 'Tarefas encontradas',
-        'colunas' => ['Duração' => 'w-28', 'Ferramentas' => 'w-36', 'Unidades' => 'w-36'],
-        'larguraTabela' => 'min-w-[55rem]',
+        'colunas' => ['Setor' => 'w-32', 'Duração' => 'w-28', 'Ferramentas' => 'w-36', 'Unidades' => 'w-36'],
+        'larguraTabela' => 'min-w-[63rem]',
         'mensagemVazia' => $registros->isEmpty() ? 'Nenhuma tarefa cadastrada no momento.' : 'Nenhuma tarefa encontrada.',
     ])
 
@@ -169,6 +184,9 @@
 
         const inputNome = document.getElementById('nome_tarefa');
         if (inputNome) inputNome.value = dados.nome;
+
+        const selectSetor = document.getElementById('setor_tarefa');
+        if (selectSetor) selectSetor.value = dados.setor;
 
         const inputTempo = document.getElementById('tempo_tarefa');
         if (inputTempo) inputTempo.value = dados.tempo || '';

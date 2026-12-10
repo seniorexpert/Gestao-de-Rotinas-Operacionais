@@ -25,6 +25,7 @@
         const mensagemVazia = document.getElementById(@js($idMensagemVazia));
         const filtroNome = formulario.querySelector('input[type="search"]');
         const filtroSituacao = formulario.querySelector('[data-filtro-situacao]');
+        const filtroSetor = formulario.querySelector('[data-filtro-setor]');
         const contador = document.getElementById('contadorResultados');
         const indicadorPagina = document.getElementById('infoPaginacao');
         const anterior = document.getElementById('btnAnterior');
@@ -42,13 +43,16 @@
             cartao: cartoesPorId.get(linha.dataset.idRegistro),
             nome: normalizar(linha.querySelector('[data-nome-catalogo]').textContent),
             situacao: linha.dataset.situacao,
+            setor: linha.dataset.setor,
         }));
 
         function atualizarResultados() {
             const termo = normalizar(filtroNome.value);
             const situacao = filtroSituacao.value;
+            const setor = filtroSetor?.value ?? '';
             const filtrados = registros.filter(registro =>
                 (situacao === '' || registro.situacao === situacao)
+                && (setor === '' || registro.setor === setor)
                 && registro.nome.includes(termo)
             );
 
@@ -84,6 +88,7 @@
 
         filtroNome.addEventListener('input', aplicarFiltros);
         filtroSituacao.addEventListener('change', aplicarFiltros);
+        filtroSetor?.addEventListener('change', aplicarFiltros);
         formulario.addEventListener('submit', event => {
             event.preventDefault();
             aplicarFiltros();

@@ -166,6 +166,12 @@ class ExecucoesController extends Controller
                     'comentario_conclusao' => $dados['comentario'],
                     'foto_conclusao' => $foto,
                 ]);
+
+                $this->encerrarTarefasLigadas($request, $execucao, 'CONCLUIR', [
+                    'status' => 'concluida',
+                    'comentario_conclusao' => $dados['comentario'],
+                    'foto_conclusao' => $foto,
+                ], $encerramento['concluido_em']);
             });
         } catch (Throwable $erro) {
             if ($foto) {
@@ -214,6 +220,13 @@ class ExecucoesController extends Controller
                     'comentario_conclusao' => $dados['comentario'],
                 ]);
             }
+
+            foreach ($execucoes as $execucao) {
+                $this->encerrarTarefasLigadas($request, $execucao, 'CONCLUIR', [
+                    'status' => 'concluida',
+                    'comentario_conclusao' => $dados['comentario'],
+                ], $agora);
+            }
         }, 3);
 
         $total = count($dados['execucoes_ids']);
@@ -232,10 +245,11 @@ class ExecucoesController extends Controller
             }
 
             $encerramento = $this->encerramento($request, $execucao);
+            $justificativa = $this->justificativa($request);
             $this->registrarMudanca($execucao, 'NAO_REALIZAR', 'Execução encerrada como não realizada', [
                 ...$encerramento,
                 'status' => 'nao_realizada',
-                'justificativa_nao_realizada' => $this->justificativa($request),
+                'justificativa_nao_realizada' => $justificativa,
             ]);
 
             $caixa = $this->caixaDoResponsavel($request->user(), $execucao);
@@ -246,6 +260,11 @@ class ExecucoesController extends Controller
                     'recebido_em' => $encerramento['concluido_em'],
                 ]);
             }
+
+            $this->encerrarTarefasLigadas($request, $execucao, 'NAO_REALIZAR', [
+                'status' => 'nao_realizada',
+                'justificativa_nao_realizada' => $justificativa,
+            ], $encerramento['concluido_em'], true);
         });
 
         return to_route('home', ['aba' => 'todas'])->with('success', 'Justificativa registrada. Tarefa encerrada como não realizada.');
@@ -337,6 +356,40 @@ class ExecucoesController extends Controller
         }
 
         return ['concluido_em' => $agora, 'id_usuario_conclusao' => (int) $request->user()->getAuthIdentifier()];
+    }
+
+    /**
+     * Encerra, com os mesmos dados, as execuções das tarefas dos auxiliares ligadas à tarefa principal.
+     *
+     * @param  array<string, mixed>  $alteracoes
+     */
+    private function encerrarTarefasLigadas(Request $request, object $execucao, string $acao, array $alteracoes, Carbon $agora, bool $registrarCaixa = false): void
+    {
+        $ligadas = DB::table('rotinas_execucoes as e')
+            ->join('rotinas as r', fn ($vinculo) => $vinculo
+                ->on('r.id_rotina', '=', 'e.id_rotina')->on('r.id_empresa', '=', 'e.id_empresa'))
+            ->where('r.id_rotina_principal', $execucao->id_rotina)
+            ->where('e.previsto_em', $execucao->previsto_em)
+            ->where('r.status', true)->whereNull('r.excluida_em')
+            ->whereIn('e.status', ['pendente', 'em_andamento'])
+            ->orderBy('e.id_execucao')->lockForUpdate()->get(['e.*', 'r.tipo_rotina']);
+
+        foreach ($ligadas as $ligada) {
+            $this->registrarMudanca($ligada, $acao, 'Execução encerrada junto com a tarefa principal '.$execucao->id_execucao, [
+                'concluido_em' => $agora,
+                'id_usuario_conclusao' => (int) $request->user()->getAuthIdentifier(),
+                ...$alteracoes,
+            ]);
+
+            $caixa = $registrarCaixa ? $this->caixaDoResponsavel($request->user(), $ligada) : null;
+            if ($caixa !== null) {
+                DB::table('rotinas_acomp_nao_realizadas')->insert([
+                    'id_execucao' => $ligada->id_execucao,
+                    'caixa' => $caixa,
+                    'recebido_em' => $agora,
+                ]);
+            }
+        }
     }
 
     /** @param array<string, mixed> $alteracoes */

@@ -93,6 +93,7 @@ class EsquemaRotinasTest extends TestCase
 
         $this->actingAs($usuario)->post(route('tarefas.store'), [
             'nome_tarefa' => 'a ORGANIZAÇÃO DOS quartos e AS áreas comuns',
+            'setor' => 'Limpeza',
             'tempo_tarefa' => '1.5',
             'status_tarefa' => 'Ativa',
             'id_empresas' => [$empresa],
@@ -103,12 +104,34 @@ class EsquemaRotinasTest extends TestCase
         $this->assertDatabaseHas('tarefas', [
             'tarefa' => 'A Organização dos Quartos e as Áreas Comuns',
             'tempo_realizar_tarefa' => '00:01:30',
+            'setor' => 'Limpeza',
             'id_ferramenta' => $ferramenta,
             'descricao' => "Recolher os Materiais de Limpeza.\nOs Responsáveis Devem Consultar https://exemplo.test/Guia/AbC e Avisar às Equipes por plantao@example.test",
             'status' => true,
             'icone' => '📋',
             'cor_icone' => 'original',
         ]);
+    }
+
+    public function test_tarefa_exige_um_setor_da_lista_e_o_exibe_no_relatorio(): void
+    {
+        $empresa = $this->empresa('Unidade Centro');
+        $usuario = $this->usuario('Joana Exemplo', $empresa);
+        $dados = ['nome_tarefa' => 'Conferir validade', 'tempo_tarefa' => 5, 'status_tarefa' => 'Ativa', 'id_empresas' => [$empresa]];
+
+        $this->actingAs($usuario)->post(route('tarefas.store'), $dados)
+            ->assertSessionHasErrors(['setor' => 'Selecione o setor.']);
+        $this->post(route('tarefas.store'), [...$dados, 'setor' => 'Jardinagem'])
+            ->assertSessionHasErrors(['setor' => 'Selecione um setor válido.']);
+        $this->assertDatabaseCount('tarefas', 0);
+
+        $this->post(route('tarefas.store'), [...$dados, 'setor' => 'Farmácia'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('tarefas', ['tarefa' => 'Conferir Validade', 'setor' => 'Farmácia']);
+        $this->post(route('tarefas.store'), [...$dados, 'nome_tarefa' => 'Reunir equipes', 'setor' => 'Geral'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('tarefas', ['tarefa' => 'Reunir Equipes', 'setor' => 'Geral']);
+        $this->get(route('relatorios.tarefas'))->assertOk()->assertSeeText(['Setor', 'Farmácia', 'Geral'])
+            ->assertSee('data-setor="Farmácia"', false)->assertSee('data-setor="Geral"', false)
+            ->assertDontSeeText('Selecione o setor');
     }
 
     #[TestWith(['rotinas.store'])]
@@ -174,9 +197,132 @@ class EsquemaRotinasTest extends TestCase
         ])->assertSessionHasNoErrors()->assertSessionHas('success');
 
         $this->assertDatabaseCount('rotina_auxiliares', 4);
-        foreach (DB::table('rotinas')->pluck('id_rotina') as $id) {
+        foreach (DB::table('rotinas')->whereNull('id_rotina_principal')->pluck('id_rotina') as $id) {
             $this->assertSame($auxiliares, DB::table('rotina_auxiliares')->where('id_rotina', $id)->orderBy('id_usuario')->pluck('id_usuario')->all());
         }
+    }
+
+    #[TestWith(['rotinas.store'])]
+    #[TestWith(['rotinas.emergenciais.store'])]
+    public function test_cadastro_cria_tarefa_ligada_para_cada_auxiliar_e_ela_aparece_na_home_dele(string $rota): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-26 07:00:00', ExecucoesDiarias::FUSO));
+        $emergencial = $rota === 'rotinas.emergenciais.store';
+        $empresa = $this->empresa('Unidade Centro');
+        $responsavel = $this->usuario('Ana Exemplo', $empresa);
+        $auxiliar = $this->usuario('Rita Exemplo', $empresa);
+        $catalogo = $this->catalogo($empresa);
+        $tarefa = ['dias' => 'Quinta-feira', 'horario' => '09:00', 'id_tarefa' => $catalogo['tarefa'], 'id_local' => $catalogo['local']];
+
+        $this->actingAs($responsavel)->post(route($rota), [
+            'id_empresa' => $empresa, 'colaborador_id' => $responsavel->getKey(),
+            'tarefas_json' => json_encode([
+                [...$tarefa, 'horario' => '08:00', 'auxilio' => 'Sim', 'auxiliares' => [$auxiliar->getKey()]],
+                [...$tarefa, 'auxilio' => 'Não'],
+            ], JSON_THROW_ON_ERROR),
+        ])->assertSessionHasNoErrors()->assertSessionHas('success');
+
+        $this->assertDatabaseCount('rotinas', 3);
+        $principal = DB::table('rotinas')->where('id_usuario', $responsavel->getKey())->where('auxilio', true)->sole();
+        $copia = DB::table('rotinas')->where('id_usuario', $auxiliar->getKey())->sole();
+        $this->assertSame((int) $principal->id_rotina, (int) $copia->id_rotina_principal);
+        $this->assertFalse((bool) $copia->auxilio);
+        $this->assertSame($principal->horario, $copia->horario);
+        $this->assertSame($principal->id_tarefa, $copia->id_tarefa);
+        $this->assertSame($principal->tipo_rotina, $copia->tipo_rotina);
+        $this->assertSame($emergencial, $copia->grupo_rotina === null);
+        if (! $emergencial) {
+            $this->assertNotSame($principal->grupo_rotina, $copia->grupo_rotina);
+        }
+        $this->assertDatabaseMissing('rotina_auxiliares', ['id_rotina' => $copia->id_rotina]);
+        $this->assertDatabaseHas('rotina_auxiliares', ['id_rotina' => $principal->id_rotina, 'id_usuario' => $auxiliar->getKey()]);
+        if (! $emergencial) {
+            $this->assertDatabaseHas('rotinas_execucoes', ['id_rotina' => $copia->id_rotina, 'id_usuario_responsavel' => $auxiliar->getKey()]);
+        }
+        $this->assertDatabaseHas('logs_auditoria', ['tabela' => 'rotinas', 'registro_id' => (string) $copia->id_rotina, 'acao' => 'CREATE']);
+        $this->assertNull(DB::table('rotinas')->where('id_usuario', $responsavel->getKey())->where('auxilio', false)->value('id_rotina_principal'));
+    }
+
+    /** @return array{principal: int, ligada: int, outraHora: int, responsavel: User, auxiliar: User} */
+    private function cenarioDeTarefaLigada(): array
+    {
+        $empresa = $this->empresa('Unidade Centro');
+        $responsavel = $this->usuario('Ana Exemplo', $empresa);
+        $auxiliar = $this->usuario('Rita Exemplo', $empresa);
+        $catalogo = $this->catalogo($empresa);
+        $sla = DB::table('slas')->insertGetId(['sla' => 'SLA de teste', 'tempo_limite_minutos' => 10], 'id_sla');
+        $previsto = now('UTC')->subMinutes(5);
+        $execucao = fn (int $rotina, User $dono, string $status, $quando) => DB::table('rotinas_execucoes')->insertGetId([
+            'id_rotina' => $rotina, 'id_sla' => $sla, 'id_empresa' => $empresa, 'id_usuario_responsavel' => $dono->getKey(),
+            'previsto_em' => $quando, 'prazo_em' => $quando->copy()->addMinutes(10), 'tempo_limite_minutos' => 10,
+            'duracao_prevista_segundos' => 600, 'status' => $status,
+            'iniciado_em' => $status === 'em_andamento' ? now('UTC')->subMinutes(2) : null,
+        ], 'id_execucao');
+
+        $principal = $this->rotina($empresa, $responsavel, $catalogo);
+        $copia = $this->rotina($empresa, $auxiliar, $catalogo);
+        DB::table('rotinas')->where('id_rotina', $copia)->update(['id_rotina_principal' => $principal]);
+
+        return [
+            'principal' => $execucao($principal, $responsavel, 'em_andamento', $previsto),
+            'ligada' => $execucao($copia, $auxiliar, 'pendente', $previsto),
+            'outraHora' => $execucao($copia, $auxiliar, 'pendente', $previsto->copy()->addHours(3)),
+            'responsavel' => $responsavel,
+            'auxiliar' => $auxiliar,
+        ];
+    }
+
+    public function test_concluir_a_principal_conclui_as_tarefas_ligadas_com_o_mesmo_comentario(): void
+    {
+        $cenario = $this->cenarioDeTarefaLigada();
+
+        $this->actingAs($cenario['responsavel'])
+            ->post(route('execucoes.concluir', $cenario['principal']), ['comentario' => 'Feito em conjunto.'])
+            ->assertSessionHasNoErrors();
+
+        foreach (['principal', 'ligada'] as $chave) {
+            $this->assertDatabaseHas('rotinas_execucoes', [
+                'id_execucao' => $cenario[$chave], 'status' => 'concluida', 'comentario_conclusao' => 'Feito em Conjunto.',
+                'id_usuario_conclusao' => $cenario['responsavel']->getKey(),
+            ]);
+        }
+        $this->assertDatabaseHas('rotinas_execucoes', ['id_execucao' => $cenario['outraHora'], 'status' => 'pendente']);
+        $this->assertDatabaseHas('logs_auditoria', ['tabela' => 'rotinas_execucoes', 'registro_id' => (string) $cenario['ligada'], 'acao' => 'CONCLUIR']);
+    }
+
+    public function test_concluir_a_tarefa_ligada_nao_conclui_a_principal(): void
+    {
+        $cenario = $this->cenarioDeTarefaLigada();
+        DB::table('rotinas_execucoes')->where('id_execucao', $cenario['ligada'])->update(['status' => 'em_andamento', 'iniciado_em' => now('UTC')->subMinute()]);
+
+        $this->actingAs($cenario['auxiliar'])
+            ->post(route('execucoes.concluir', $cenario['ligada']), ['comentario' => 'Minha parte.'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('rotinas_execucoes', ['id_execucao' => $cenario['ligada'], 'status' => 'concluida']);
+        $this->assertDatabaseHas('rotinas_execucoes', ['id_execucao' => $cenario['principal'], 'status' => 'em_andamento']);
+    }
+
+    public function test_nao_realizar_a_principal_encerra_as_tarefas_ligadas_com_a_mesma_justificativa(): void
+    {
+        $cenario = $this->cenarioDeTarefaLigada();
+        DB::table('rotinas_execucoes')->where('id_execucao', $cenario['ligada'])->update(['status' => 'concluida', 'concluido_em' => now('UTC')]);
+        $jaConcluida = DB::table('rotinas_execucoes')->where('id_execucao', $cenario['ligada'])->value('updated_at');
+
+        $this->actingAs($cenario['responsavel'])
+            ->post(route('execucoes.nao-realizada', $cenario['principal']), ['justificativa' => 'Morador ausente.'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('rotinas_execucoes', ['id_execucao' => $cenario['principal'], 'status' => 'nao_realizada', 'justificativa_nao_realizada' => 'Morador Ausente.']);
+        $this->assertDatabaseHas('rotinas_execucoes', ['id_execucao' => $cenario['ligada'], 'status' => 'concluida']);
+        $this->assertSame($jaConcluida, DB::table('rotinas_execucoes')->where('id_execucao', $cenario['ligada'])->value('updated_at'));
+
+        DB::table('rotinas_execucoes')->where('id_execucao', $cenario['ligada'])->update(['status' => 'pendente', 'concluido_em' => null]);
+        DB::table('rotinas_execucoes')->where('id_execucao', $cenario['principal'])->update(['status' => 'em_andamento', 'concluido_em' => null]);
+        $this->post(route('execucoes.nao-realizada', $cenario['principal']), ['justificativa' => 'Morador ausente.'])->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('rotinas_execucoes', ['id_execucao' => $cenario['ligada'], 'status' => 'nao_realizada', 'justificativa_nao_realizada' => 'Morador Ausente.']);
+        $this->assertDatabaseHas('rotinas_execucoes', ['id_execucao' => $cenario['outraHora'], 'status' => 'pendente']);
     }
 
     public function test_cadastro_rejeita_auxiliares_de_outra_unidade_e_o_proprio_responsavel(): void
@@ -497,7 +643,10 @@ class EsquemaRotinasTest extends TestCase
             'colaborador_id' => $editor->getKey(), 'status' => '1',
         ])->assertRedirect($edicao)->assertSessionHasNoErrors();
 
-        $id = DB::table('rotinas')->latest('id_rotina')->value('id_rotina');
+        $id = DB::table('rotinas')->whereNull('id_rotina_principal')->latest('id_rotina')->value('id_rotina');
+        $copia = DB::table('rotinas')->where('id_rotina_principal', $id)->sole();
+        $this->assertSame($editor->getKey(), (int) $copia->id_usuario);
+        $this->assertNotSame($grupo, $copia->grupo_rotina);
         $this->assertDatabaseHas('rotinas', [
             'id_rotina' => $id, 'grupo_rotina' => $grupo, 'id_empresa' => $empresa, 'id_usuario' => $responsavel->getKey(),
             'status' => $ativa, 'horario' => '08:30:00', 'dias_semanas' => 'Terça-feira', 'id_tarefa' => $catalogo['tarefa'],

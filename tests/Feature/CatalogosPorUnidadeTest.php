@@ -77,7 +77,7 @@ class CatalogosPorUnidadeTest extends TestCase
         }
         $kits = DB::table('ferramentas')->pluck('id_ferramenta', 'ferramenta');
         $dados = [
-            'nome_tarefa' => 'Organizar materiais', 'tempo_tarefa' => 5, 'status_tarefa' => 'Ativa',
+            'nome_tarefa' => 'Organizar materiais', 'setor' => 'Limpeza', 'tempo_tarefa' => 5, 'status_tarefa' => 'Ativa',
             'id_empresas' => [$centro->getKey(), $sul->getKey()], 'id_ferramenta' => $kits['Kit do Centro'],
         ];
         $this->post(route('tarefas.store'), [...$dados, 'id_ferramenta' => $kits['Kit do Norte']])->assertSessionHasErrors('id_ferramenta');
@@ -117,7 +117,7 @@ class CatalogosPorUnidadeTest extends TestCase
         $sul = Empresa::create(['empresa' => 'Unidade Sul']);
         $usuario = $this->usuario('responsavel', $centro, $sul);
         $this->actingAs($usuario)->post(route('tarefas.store'), [
-            'nome_tarefa' => 'Organizar sala', 'tempo_tarefa' => 5, 'status_tarefa' => 'Ativa', 'id_empresas' => [$sul->getKey()],
+            'nome_tarefa' => 'Organizar sala', 'setor' => 'Limpeza', 'tempo_tarefa' => 5, 'status_tarefa' => 'Ativa', 'id_empresas' => [$sul->getKey()],
         ])->assertSessionHasNoErrors();
         $this->post(route('locais.store'), ['nome_local' => 'Sala', 'id_empresa' => $centro->getKey(), 'status' => '0'])
             ->assertSessionHasNoErrors();
@@ -139,6 +139,37 @@ class CatalogosPorUnidadeTest extends TestCase
         $this->post(route('rotinas.store'), $rotina)->assertSessionHas('success');
         $this->assertDatabaseHas('rotinas', ['id_tarefa' => $idTarefa, 'id_local' => $idLocal, 'status' => 0]);
         $this->assertDatabaseEmpty('rotinas_execucoes');
+    }
+
+    public function test_cadastros_nao_repetem_o_nome_na_mesma_unidade(): void
+    {
+        $centro = Empresa::create(['empresa' => 'Unidade Centro']);
+        $sul = Empresa::create(['empresa' => 'Unidade Sul']);
+        $this->actingAs($this->usuario('responsavel', $centro, $sul));
+
+        $this->post(route('locais.store'), ['nome_local' => 'Sala de Estar', 'id_empresa' => $centro->getKey(), 'status' => '0'])
+            ->assertSessionHasNoErrors();
+        $local = DB::table('locais')->value('id_local');
+        $this->post(route('locais.store'), ['nome_local' => '  sála  DE estar ', 'id_empresa' => $centro->getKey()])
+            ->assertSessionHasErrors(['nome_local' => 'Já existe um local chamado "Sala de Estar" na unidade Unidade Centro (inativo, reative o cadastro existente).']);
+        $this->post(route('locais.store'), ['nome_local' => 'Sala de Estar', 'id_empresa' => $sul->getKey()])->assertSessionHasNoErrors();
+        $this->post(route('locais.store'), ['id' => $local, 'nome_local' => 'Sala de Estar', 'id_empresa' => $centro->getKey(), 'status' => '1'])
+            ->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('locais', 2);
+
+        $this->post(route('ferramentas.store'), ['nome_ferramenta' => 'Kit de Banho', 'id_empresas' => [$centro->getKey(), $sul->getKey()]])
+            ->assertSessionHasNoErrors();
+        $this->post(route('ferramentas.store'), ['nome_ferramenta' => 'KIT DE BANHO', 'id_empresas' => [$sul->getKey()]])
+            ->assertSessionHasErrors(['nome_ferramenta' => 'Já existe uma ferramenta chamada "Kit de Banho" na unidade Unidade Sul.']);
+        $this->assertDatabaseCount('ferramentas', 1);
+
+        $tarefa = ['setor' => 'Limpeza', 'tempo_tarefa' => 5, 'status_tarefa' => 'Ativa', 'id_empresas' => [$centro->getKey()]];
+        $this->post(route('tarefas.store'), [...$tarefa, 'nome_tarefa' => 'Banho'])->assertSessionHasNoErrors();
+        $this->post(route('tarefas.store'), [...$tarefa, 'nome_tarefa' => 'Organizar Sala'])->assertSessionHasNoErrors();
+        $outra = DB::table('tarefas')->where('tarefa', 'Organizar Sala')->value('id_tarefa');
+        $this->post(route('tarefas.store'), [...$tarefa, 'id' => $outra, 'nome_tarefa' => 'banho'])
+            ->assertSessionHasErrors(['nome_tarefa' => 'Já existe uma tarefa chamada "Banho" na unidade Unidade Centro.']);
+        $this->assertDatabaseHas('tarefas', ['id_tarefa' => $outra, 'tarefa' => 'Organizar Sala']);
     }
 
     private function usuario(string $login, Empresa ...$empresas): User

@@ -75,6 +75,7 @@ class RotinasController extends Controller
                 ->orderBy('c.id_local')->lockForUpdate()->pluck('c.local', 'c.id_local');
 
             $idsRotinas = [];
+            $gruposDosAuxiliares = [];
             $grupoRotina = $emergencial ? null : (string) Str::uuid();
 
             foreach ($tarefas as $indice => $tarefa) {
@@ -126,6 +127,8 @@ class RotinasController extends Controller
                     idEmpresa: (int) $dados['id_empresa'],
                     idRotina: (int) $idRotina,
                 );
+
+                array_push($idsRotinas, ...$this->criarTarefasDosAuxiliares((int) $idRotina, $registro, $auxiliares, $gruposDosAuxiliares));
             }
 
             $this->execucoes->gerar($agora, idsRotinas: $idsRotinas);
@@ -261,8 +264,12 @@ class RotinasController extends Controller
                 descricao: 'Tarefa adicionada à rotina', idEmpresa: $unidade, idRotina: $id,
             );
 
+            $gruposDosAuxiliares = DB::table('rotinas')->whereIn('id_rotina_principal', $tarefasDaRotina->pluck('id_rotina')->all())
+                ->whereNotNull('grupo_rotina')->whereNull('excluida_em')->pluck('grupo_rotina', 'id_usuario')->all();
+            $idsDosAuxiliares = $this->criarTarefasDosAuxiliares($id, $novaTarefa, $auxiliares, $gruposDosAuxiliares);
+
             if ($ativa) {
-                $this->execucoes->gerar($agora, idsRotinas: [$id]);
+                $this->execucoes->gerar($agora, idsRotinas: [$id, ...$idsDosAuxiliares]);
             }
 
             return $grupoRotina;
@@ -270,6 +277,42 @@ class RotinasController extends Controller
 
         return to_route('relatorios.rotinas', [...$this->filtrosDoRelatorio($request), 'editar' => $grupoRotina])
             ->with('success', 'Tarefa adicionada à rotina com sucesso.');
+    }
+
+    /**
+     * Cria, para cada auxiliar, uma tarefa comum ligada à tarefa principal.
+     *
+     * @param  array<string, mixed>  $registro
+     * @param  array<int, int>  $auxiliares
+     * @param  array<int, string>  $gruposDosAuxiliares
+     * @return list<int>
+     */
+    private function criarTarefasDosAuxiliares(int $idPrincipal, array $registro, array $auxiliares, array &$gruposDosAuxiliares): array
+    {
+        $ids = [];
+
+        foreach ($auxiliares as $auxiliar) {
+            $grupo = $registro['grupo_rotina'] === null ? null : ($gruposDosAuxiliares[$auxiliar] ??= (string) Str::uuid());
+            $copia = [
+                ...$registro,
+                'id_usuario' => $auxiliar,
+                'grupo_rotina' => $grupo,
+                'auxilio' => false,
+                'id_rotina_principal' => $idPrincipal,
+            ];
+            $id = (int) DB::table('rotinas')->insertGetId($copia, 'id_rotina');
+            $ids[] = $id;
+
+            AuditoriaService::registrar(
+                'CREATE', 'rotinas', (string) $id,
+                dadosNovos: Arr::only($copia, ['status', 'tipo_rotina', 'agendada_em', 'id_empresa', 'id_usuario', 'dias_semanas', 'horario', 'id_tarefa', 'id_local', 'auxilio', 'id_rotina_principal']),
+                descricao: 'Tarefa de auxílio criada a partir da tarefa '.$idPrincipal,
+                idEmpresa: (int) $registro['id_empresa'],
+                idRotina: $id,
+            );
+        }
+
+        return $ids;
     }
 
     /** @param array<int, int> $auxiliares */
