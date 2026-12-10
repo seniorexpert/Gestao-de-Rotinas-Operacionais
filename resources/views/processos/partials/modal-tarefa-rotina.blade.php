@@ -12,10 +12,10 @@
     $idFormulario = 'formSalvarRotina';
     if ($salvarNaRotina) {
         $acaoFormulario = $editandoTarefa
-            ? route('rotinas.tarefas.update', ['grupo' => $grupoEdicao, 'tarefa' => $tarefaEmEdicao->id_rotina, ...$filtrosRelatorio])
-            : route('rotinas.tarefas.store', ['grupo' => $grupoEdicao, ...$filtrosRelatorio]);
+            ? route('rotinas.tarefas.update', ['grupo' => $grupoEdicao, 'tarefa' => $tarefaEmEdicao->id_rotina, ...$parametrosOperacao])
+            : route('rotinas.tarefas.store', ['grupo' => $grupoEdicao, ...$parametrosOperacao]);
         $idFormulario = $editandoTarefa ? 'formEditarTarefaRotina' : 'formAdicionarTarefaRotina';
-        $voltarParaRotina = route('relatorios.rotinas', [...$filtrosRelatorio, 'editar' => $grupoEdicao]);
+        $voltarParaRotina = route($rotaListagem, [...$filtrosRelatorio, 'editar' => $grupoEdicao]);
         $unidadeDaTarefa = (int) $rotinaDaTarefa->id_empresa;
         $tarefas = $tarefas->filter(fn ($tarefa) => in_array($unidadeDaTarefa, $tarefa->ids_empresas, true));
         $locais = $locais->filter(fn ($local) => in_array($unidadeDaTarefa, $local->ids_empresas, true));

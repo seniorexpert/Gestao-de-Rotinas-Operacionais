@@ -9,6 +9,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class PermissaoAcessoTest extends TestCase
@@ -45,8 +46,15 @@ class PermissaoAcessoTest extends TestCase
         $regrasIndividuais = route('permissoes.update', ['usuario', $colaborador->getKey()]);
 
         $this->actingAs($admin)->get(route('permissoes.index'))->assertOk()
-            ->assertSeeTextInOrder(['Permissões de Acesso', 'Por grupo', 'Por usuário'])
+            ->assertSeeTextInOrder(['Permissões de Acesso', 'Grupo de acesso'])
+            ->assertSeeTextInOrder([
+                'Cadastro de Rotinas', 'Cadastro de Tarefas', 'Cadastro de Ferramentas', 'Cadastro de Locais',
+                'Relatório de Rotinas', 'Relatório de Tarefas', 'Relatório de Ferramentas', 'Relatório de Locais',
+            ])
+            ->assertDontSeeText('Cadastro e Relatório')
             ->assertSee('name="regras[rotinas_diarias]"', false);
+        $this->put($regrasDoGrupo, ['regras' => ['relatorio_tarefas' => '2']])
+            ->assertSessionHasErrors('regras.relatorio_tarefas');
         $this->put($regrasDoGrupo, ['regras' => ['tarefas' => '1', 'monitoramento' => '0']])
             ->assertSessionHasNoErrors()->assertRedirect();
         $this->assertDatabaseHas('logs_auditoria', ['tabela' => 'permissoes_grupos_acesso', 'acao' => 'UPDATE', 'id_usuario' => $admin->getKey()]);
@@ -58,7 +66,7 @@ class PermissaoAcessoTest extends TestCase
 
         $this->actingAs($admin)->get(route('permissoes.index', ['tipo' => 'usuario', 'id' => $colaborador->getKey()]))
             ->assertOk()->assertSeeText('Herdar do grupo · Visualizar');
-        $this->put($regrasIndividuais, ['regras' => ['tarefas' => '2', 'locais' => '0', 'monitoramento' => '1']])->assertSessionHasNoErrors();
+        $this->put($regrasIndividuais, ['regras' => ['tarefas' => '2', 'relatorio_locais' => '0', 'monitoramento' => '1']])->assertSessionHasNoErrors();
         $this->actingAs($colaborador)->get(route('relatorios.tarefas'))->assertOk()->assertSeeText('Novo registro');
         $this->post(route('tarefas.store'), [
             'nome_tarefa' => 'Conferir materiais', 'tempo_tarefa' => '5', 'status_tarefa' => 'Ativa', 'id_empresas' => [$unidade->getKey()],
@@ -71,6 +79,64 @@ class PermissaoAcessoTest extends TestCase
         $this->actingAs($admin)->put($regrasIndividuais, ['regras' => ['tarefas' => 'herdar']])->assertSessionHasNoErrors();
         $this->assertDatabaseMissing('permissoes_usuarios', ['id_usuario' => $colaborador->getKey(), 'modulo' => 'tarefas']);
         $this->actingAs($colaborador)->post(route('tarefas.store'))->assertForbidden();
+    }
+
+    #[TestWith(['rotinas', 'Rotinas'])]
+    #[TestWith(['tarefas', 'Tarefas'])]
+    #[TestWith(['ferramentas', 'Ferramentas'])]
+    #[TestWith(['locais', 'Locais'])]
+    public function test_cadastro_e_relatorio_tem_acesso_independente(string $modulo, string $rotulo): void
+    {
+        $grupo = GrupoAcesso::create(['grupo_acesso' => 'Equipe de consulta', 'status' => true]);
+        $admin = $this->usuario('admin');
+        $colaborador = $this->usuario('ana', $grupo);
+        $cadastro = route('cadastros.'.$modulo);
+        $relatorio = route('relatorios.'.$modulo);
+        $listaDeCadastros = route('processos.gestao-rotinas');
+        $permissaoRelatorio = 'relatorio_'.$modulo;
+
+        $this->actingAs($admin)->put(route('permissoes.update', ['grupo', $grupo->getKey()]), [
+            'regras' => ['rotinas' => '0', 'tarefas' => '0', 'ferramentas' => '0', 'locais' => '0', $permissaoRelatorio => '1'],
+        ])->assertSessionHasNoErrors();
+
+        $this->actingAs($colaborador)->get($relatorio)->assertOk()
+            ->assertSee('<title>Relatório de '.$rotulo.'</title>', false)->assertDontSeeText('Novo registro');
+        $this->get($cadastro)->assertForbidden();
+        $this->get($listaDeCadastros)->assertForbidden();
+        $this->post(route($modulo.'.store'))->assertForbidden();
+
+        $this->actingAs($admin)->put(route('permissoes.update', ['usuario', $colaborador->getKey()]), [
+            'regras' => [$modulo => '2', $permissaoRelatorio => '0', 'processos' => '0'],
+        ])->assertSessionHasNoErrors();
+
+        $this->actingAs($colaborador)->get($cadastro)->assertOk()
+            ->assertSee('<title>Cadastro de '.$rotulo.'</title>', false)->assertSeeText('Novo registro')
+            ->assertSee('href="'.$listaDeCadastros.'"', false)->assertDontSee('href="'.$relatorio.'"', false);
+        $this->get($listaDeCadastros)->assertOk()->assertSee('href="'.$cadastro.'"', false);
+        $this->get($relatorio)->assertForbidden();
+    }
+
+    public function test_migracao_preserva_regras_de_grupo_e_individuais_dos_modulos_combinados(): void
+    {
+        $grupo = GrupoAcesso::create(['grupo_acesso' => 'Equipe operacional', 'status' => true]);
+        $colaborador = $this->usuario('ana', $grupo);
+        DB::table('permissoes_grupos_acesso')->insert([
+            ['id_grupo_acesso' => $grupo->getKey(), 'modulo' => 'rotinas', 'nivel' => 2],
+            ['id_grupo_acesso' => $grupo->getKey(), 'modulo' => 'tarefas', 'nivel' => 0],
+        ]);
+        DB::table('permissoes_usuarios')->insert([
+            ['id_usuario' => $colaborador->getKey(), 'modulo' => 'ferramentas', 'nivel' => 1],
+            ['id_usuario' => $colaborador->getKey(), 'modulo' => 'locais', 'nivel' => 0],
+        ]);
+
+        $migracao = require database_path('migrations/2026_12_10_190010_separar_permissoes_de_cadastro_e_relatorio.php');
+        $migracao->up();
+
+        $this->assertDatabaseHas('permissoes_grupos_acesso', ['id_grupo_acesso' => $grupo->getKey(), 'modulo' => 'rotinas', 'nivel' => 2]);
+        $this->assertDatabaseHas('permissoes_grupos_acesso', ['id_grupo_acesso' => $grupo->getKey(), 'modulo' => 'relatorio_rotinas', 'nivel' => 1]);
+        $this->assertDatabaseHas('permissoes_grupos_acesso', ['id_grupo_acesso' => $grupo->getKey(), 'modulo' => 'relatorio_tarefas', 'nivel' => 0]);
+        $this->assertDatabaseHas('permissoes_usuarios', ['id_usuario' => $colaborador->getKey(), 'modulo' => 'relatorio_ferramentas', 'nivel' => 1]);
+        $this->assertDatabaseHas('permissoes_usuarios', ['id_usuario' => $colaborador->getKey(), 'modulo' => 'relatorio_locais', 'nivel' => 0]);
     }
 
     public function test_conta_admin_tem_protecao_contra_regras_e_alteracoes_por_outros_usuarios(): void

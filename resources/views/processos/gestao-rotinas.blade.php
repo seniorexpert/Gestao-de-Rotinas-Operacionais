@@ -13,10 +13,12 @@
 
 @section('content')
     <div>
-        <a href="{{ route('processos.index') }}" aria-label="Voltar para Iniciar Processos"
-           class="mb-3 inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#193b50] hover:bg-[#f4f1ea] focus-visible:outline focus-visible:outline-2">
-            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
-        </a>
+        @can('visualizar-modulo', 'processos')
+            <a href="{{ route('processos.index') }}" aria-label="Voltar para Iniciar Processos"
+               class="mb-3 inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#193b50] hover:bg-[#f4f1ea] focus-visible:outline focus-visible:outline-2">
+                <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
+            </a>
+        @endcan
 
         <div class="mb-[30px]">
             <h1 class="font-['Fraunces',Georgia,serif] text-[1.8rem] font-semibold leading-tight tracking-[-0.01em] text-[#193b50] lg:text-[2rem]">Cadastros de Gestão de Rotinas</h1>
@@ -25,21 +27,29 @@
 
         @php
             $cadastros = [
-                'rotinas' => ['Rotinas', 'calendar-days', 'Criar, consultar e editar rotinas, horários e colaboradores', 'relatorios.rotinas', 'rotinaModal'],
-                'tarefas' => ['Tarefas', 'clipboard-list', 'Cadastrar instruções, tempo de duração e recursos utilizados', 'relatorios.tarefas', 'taskModal'],
-                'ferramentas' => ['Ferramentas', 'engrenagem', 'Gerenciar equipamentos e ferramentas de apoio às tarefas', 'relatorios.ferramentas', 'ferramentaModal'],
-                'locais' => ['Local', 'map-pin', 'Cadastrar e gerenciar os ambientes de realização das tarefas', 'relatorios.locais', 'localModal'],
+                'rotinas' => ['Rotinas', 'calendar-days', 'Criar, consultar e editar rotinas, horários e colaboradores', 'rotinaModal'],
+                'tarefas' => ['Tarefas', 'clipboard-list', 'Cadastrar instruções, tempo de duração e recursos utilizados', 'taskModal'],
+                'ferramentas' => ['Ferramentas', 'engrenagem', 'Gerenciar equipamentos e ferramentas de apoio às tarefas', 'ferramentaModal'],
+                'locais' => ['Local', 'map-pin', 'Cadastrar e gerenciar os ambientes de realização das tarefas', 'localModal'],
             ];
             $editarProcessos = auth()->user()->can('editar-modulo', 'processos');
             $cadastros = array_filter($cadastros, fn ($modulo) => auth()->user()->can('visualizar-modulo', $modulo), ARRAY_FILTER_USE_KEY);
         @endphp
 
         <section aria-label="Cadastros disponíveis" class="grid w-full grid-cols-1 gap-4 md:grid-cols-2">
-            @forelse ($cadastros as $modulo => [$nome, $icone, $descricao, $rota, $modal])
-                @php($editar = $editarProcessos && auth()->user()->can('editar-modulo', $modulo))
-                <x-cartao-iniciar-processo :url="route($rota)" :titulo="$nome" :descricao="$descricao" :icone="$icone"
-                    :horizontal="true" :acao="$editar ? 'Cadastrar' : 'Consultar'" :aria-controls="$editar ? $modal : null"
-                    :onclick="$editar ? 'event.preventDefault(); openModal('.Js::from($modal).')' : null" />
+            @forelse ($cadastros as $modulo => [$nome, $icone, $descricao, $modal])
+                @php
+                    $url = route('cadastros.'.$modulo);
+                    $abrirModal = $editarProcessos && auth()->user()->can('editar-modulo', $modulo);
+                @endphp
+                <div class="grid content-start gap-2">
+                    <x-cartao-iniciar-processo :url="$url" :titulo="$nome" :descricao="$descricao" :icone="$icone"
+                        :horizontal="true" :acao="$abrirModal ? 'Cadastrar' : 'Consultar'" :aria-controls="$abrirModal ? $modal : null"
+                        :onclick="$abrirModal ? 'event.preventDefault(); openModal('.Js::from($modal).')' : null" />
+                    @if ($abrirModal)
+                        <a href="{{ $url }}" class="w-fit text-sm font-semibold text-[#193b50] hover:underline">Consultar {{ $nome }}</a>
+                    @endif
+                </div>
             @empty
                 <p class="sans-text col-span-full text-sm text-slate-600">Nenhum cadastro está disponível para o seu usuário.</p>
             @endforelse

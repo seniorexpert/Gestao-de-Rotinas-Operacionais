@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Relatório de Rotinas')
+@section('title', request()->routeIs('cadastros.rotinas') ? 'Cadastro de Rotinas' : 'Relatório de Rotinas')
 
 @push('head')
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700&display=swap" rel="stylesheet">
@@ -8,6 +8,11 @@
 
 @section('content')
 @php
+    $rotaListagem = request()->route()->getName();
+    $parametrosOperacao = $filtrosRelatorio;
+    if ($rotaListagem === 'cadastros.rotinas') {
+        $parametrosOperacao['origem'] = 'cadastro';
+    }
     $podeEditar = auth()->user()->can('editar-modulo', 'rotinas');
     $podeCadastrar = !$edicaoTarefa && !$rotinaParaAdicionarTarefa && $podeEditar;
     $totalRotinas = $rotinas->count();
@@ -16,7 +21,7 @@
     $classeEdicao = 'inline-flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap text-xs font-semibold hover:underline';
     $classeContagem = 'inline-flex rounded-full bg-[#f9f7f2] px-2.5 py-1 text-xs font-semibold';
 
-    $registros = $rotinas->map(function (stdClass $rotina) use ($filtrosRelatorio, $podeEditar): array {
+    $registros = $rotinas->map(function (stdClass $rotina) use ($rotaListagem, $filtrosRelatorio, $podeEditar): array {
         $inicio = $rotina->horario_inicio ? substr($rotina->horario_inicio, 0, 5) : null;
         $fim = $rotina->horario_fim ? substr($rotina->horario_fim, 0, 5) : null;
         $ativa = (bool) $rotina->status_rotina;
@@ -34,7 +39,7 @@
             'parcial' => $parcial,
             'situacao' => $parcial ? 'Parcialmente ativa' : ($ativa ? 'Ativa' : 'Inativa'),
             'edicao' => $podeEditar
-                ? route('relatorios.rotinas', [...$filtrosRelatorio, 'editar' => $rotina->grupo_rotina ?? $rotina->id_rotina_principal])
+                ? route($rotaListagem, [...$filtrosRelatorio, 'editar' => $rotina->grupo_rotina ?? $rotina->id_rotina_principal])
                 : null,
         ];
     });
@@ -42,11 +47,11 @@
 
 <div class="min-w-0 text-[#17384b]">
     <div class="mb-5 sm:mb-6">
-        <h1 class="font-['Fraunces',Georgia,serif] text-[1.8rem] font-semibold leading-tight tracking-[-0.01em] sm:text-[2rem]">Relatório de Rotinas</h1>
+        <h1 class="font-['Fraunces',Georgia,serif] text-[1.8rem] font-semibold leading-tight tracking-[-0.01em] sm:text-[2rem]">@yield('title')</h1>
         <p class="mt-1 text-sm text-[#536b7b] sm:text-[0.95rem]">Visualize, busque e gerencie as rotinas de colaboradores cadastradas</p>
     </div>
 
-    <form method="GET" action="{{ route('relatorios.rotinas') }}" role="search" aria-label="Filtros de rotinas"
+    <form method="GET" action="{{ route($rotaListagem) }}" role="search" aria-label="Filtros de rotinas"
           class="mb-4 grid min-w-0 items-end gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto_auto]">
         <div class="min-w-0">
             <label for="filtroColaboradorRotina" class="mb-1 block text-[0.8125rem] font-semibold">Colaborador(a)</label>
@@ -72,7 +77,7 @@
                     <i class="fa-solid fa-magnifying-glass text-base" aria-hidden="true"></i>
                 </button>
                 @if ($filtrosRelatorio !== [])
-                    <a href="{{ route('relatorios.rotinas') }}" class="inline-flex h-11 items-center px-2 text-sm font-semibold hover:underline">Limpar</a>
+                    <a href="{{ route($rotaListagem) }}" class="inline-flex h-11 items-center px-2 text-sm font-semibold hover:underline">Limpar</a>
                 @endif
             </div>
         </div>

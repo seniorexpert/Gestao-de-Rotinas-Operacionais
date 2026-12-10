@@ -201,7 +201,7 @@ class RotinasController extends Controller
             }
         }, 3);
 
-        return to_route('relatorios.rotinas', $this->filtrosDoRelatorio($request))->with('success', 'Rotina atualizada com sucesso.');
+        return to_route($this->rotaListagem($request), $this->filtrosDaListagem($request))->with('success', 'Rotina atualizada com sucesso.');
     }
 
     public function atualizarTarefa(Request $request, ConsultaRotinas $catalogo, string $grupo, int $tarefa): RedirectResponse
@@ -241,7 +241,7 @@ class RotinasController extends Controller
             );
         }, 3);
 
-        return to_route('relatorios.rotinas', [...$this->filtrosDoRelatorio($request), 'editar' => $grupo])
+        return to_route($this->rotaListagem($request), [...$this->filtrosDaListagem($request), 'editar' => $grupo])
             ->with('success', 'Tarefa da rotina atualizada com sucesso.');
     }
 
@@ -291,7 +291,7 @@ class RotinasController extends Controller
             return $grupoRotina;
         }, 3);
 
-        return to_route('relatorios.rotinas', [...$this->filtrosDoRelatorio($request), 'editar' => $grupoRotina])
+        return to_route($this->rotaListagem($request), [...$this->filtrosDaListagem($request), 'editar' => $grupoRotina])
             ->with('success', 'Tarefa adicionada à rotina com sucesso.');
     }
 
@@ -331,14 +331,20 @@ class RotinasController extends Controller
             return $tarefa !== null && $rotina->exists();
         }, 3);
 
-        $filtros = $this->filtrosDoRelatorio($request);
+        $filtros = $this->filtrosDaListagem($request);
 
-        return to_route('relatorios.rotinas', $grupoRestante ? [...$filtros, 'editar' => $grupo] : $filtros)
+        return to_route($this->rotaListagem($request), $grupoRestante ? [...$filtros, 'editar' => $grupo] : $filtros)
             ->with('success', $tarefa === null ? 'Rotina excluída com sucesso.' : 'Tarefa removida da rotina.');
     }
 
+    private function rotaListagem(Request $request): string
+    {
+        return $request->query('origem') === 'cadastro' || $request->user()->cannot('visualizar-modulo', 'relatorio_rotinas')
+            ? 'cadastros.rotinas' : 'relatorios.rotinas';
+    }
+
     /** @return array<string, string> */
-    private function filtrosDoRelatorio(Request $request): array
+    private function filtrosDaListagem(Request $request): array
     {
         return array_filter(Arr::only($request->query(), ['colaborador', 'morador']),
             fn ($filtro): bool => is_string($filtro) && filled($filtro) && mb_strlen($filtro) <= 255);

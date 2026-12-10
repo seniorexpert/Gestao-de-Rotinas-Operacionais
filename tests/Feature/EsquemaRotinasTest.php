@@ -634,6 +634,24 @@ class EsquemaRotinasTest extends TestCase
         $this->delete(route('rotinas.destroy', $grupo))->assertForbidden();
     }
 
+    public function test_edicao_iniciada_no_cadastro_de_rotinas_retorna_ao_cadastro_com_os_filtros(): void
+    {
+        $empresa = $this->empresa('Unidade Centro');
+        $usuario = $this->usuario('Joana Exemplo', $empresa);
+        $grupo = $this->actingAs($usuario)->cadastrarRotinaComDuasTarefas($empresa, $usuario, $this->catalogo($empresa));
+        $filtros = ['colaborador' => $usuario->usuario];
+        $edicao = route('cadastros.rotinas', [...$filtros, 'editar' => $grupo]);
+        $atualizar = route('rotinas.update', ['grupo' => $grupo, ...$filtros, 'origem' => 'cadastro']);
+
+        $this->get(route('cadastros.rotinas', $filtros))->assertOk()->assertSee($edicao);
+        $this->get($edicao)->assertOk()->assertSee($atualizar);
+        $this->from($edicao)->put($atualizar, ['colaborador_id' => $usuario->getKey(), 'status' => '0'])
+            ->assertRedirectToRoute('cadastros.rotinas', $filtros)->assertSessionHas('success');
+        $this->get(route('cadastros.rotinas', $filtros))->assertOk()->assertSeeText('Rotina atualizada com sucesso.');
+
+        $this->assertDatabaseHas('rotinas', ['grupo_rotina' => $grupo, 'status' => false]);
+    }
+
     public function test_atribuicao_de_uma_tarefa_no_monitoramento_preserva_o_restante_da_rotina(): void
     {
         $empresa = $this->empresa('Unidade Centro');

@@ -4,7 +4,7 @@
     $situacao = old('status', $statusDasTarefas->count() === 1 ? (string) $statusDasTarefas->first() : '');
     $responsavel = old('colaborador_id', $primeiraTarefa->id_usuario);
     $observacaoGeral = old('observacao_geral', $primeiraTarefa->observacao_geral);
-    $voltar = route('relatorios.rotinas', $filtrosRelatorio);
+    $voltar = route($rotaListagem, $filtrosRelatorio);
     $parametrosEdicao = [...$filtrosRelatorio, 'editar' => $grupoEdicao];
 @endphp
 
@@ -30,7 +30,7 @@
                 <p role="status" class="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{{ session('success') }}</p>
             @endif
 
-            <form id="formEditarRotina" action="{{ route('rotinas.update', ['grupo' => $grupoEdicao, ...$filtrosRelatorio]) }}" method="POST" class="grid gap-3 sm:grid-cols-2">
+            <form id="formEditarRotina" action="{{ route('rotinas.update', ['grupo' => $grupoEdicao, ...$parametrosOperacao]) }}" method="POST" class="grid gap-3 sm:grid-cols-2">
                 @csrf
                 @method('PUT')
 
@@ -108,10 +108,10 @@
                                 </div>
                             </div>
                             <div class="flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
-                                <a href="{{ route('relatorios.rotinas', [...$parametrosEdicao, 'tarefa' => $tarefa->id_rotina]) }}" class="inline-flex min-h-9 items-center gap-1.5 text-sm font-semibold hover:underline">
+                                <a href="{{ route($rotaListagem, [...$parametrosEdicao, 'tarefa' => $tarefa->id_rotina]) }}" class="inline-flex min-h-9 items-center gap-1.5 text-sm font-semibold hover:underline">
                                     <i class="fa-solid fa-pen text-[#a77a41]" aria-hidden="true"></i> Editar
                                 </a>
-                                <form action="{{ route('rotinas.tarefas.destroy', ['grupo' => $grupoEdicao, 'tarefa' => $tarefa->id_rotina, ...$filtrosRelatorio]) }}" method="POST" onsubmit="return confirm('Remover esta tarefa da rotina?')">
+                                <form action="{{ route('rotinas.tarefas.destroy', ['grupo' => $grupoEdicao, 'tarefa' => $tarefa->id_rotina, ...$parametrosOperacao]) }}" method="POST" onsubmit="return confirm('Remover esta tarefa da rotina?')">
                                     @csrf
                                     @method('DELETE')
                                     <button type="submit" class="inline-flex min-h-9 items-center gap-1.5 text-sm font-semibold text-red-700 hover:underline">
@@ -122,7 +122,7 @@
                         </li>
                     @endforeach
                 </ul>
-                <a href="{{ route('relatorios.rotinas', [...$parametrosEdicao, 'adicionar_tarefa' => '1']) }}"
+                <a href="{{ route($rotaListagem, [...$parametrosEdicao, 'adicionar_tarefa' => '1']) }}"
                    class="mt-3 inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#e7cba6] px-4 py-2.5 text-sm font-semibold text-[#17384b] transition hover:bg-[#fbf8f3]">
                     <i class="fa-solid fa-plus" aria-hidden="true"></i> Adicionar nova tarefa
                 </a>
@@ -130,7 +130,7 @@
         </div>
 
         <div class="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-gray-200 pt-3 text-xs font-bold sm:text-sm">
-            <form action="{{ route('rotinas.destroy', ['grupo' => $grupoEdicao, ...$filtrosRelatorio]) }}" method="POST" onsubmit="return confirm('Excluir esta rotina e todas as suas tarefas?')">
+            <form action="{{ route('rotinas.destroy', ['grupo' => $grupoEdicao, ...$parametrosOperacao]) }}" method="POST" onsubmit="return confirm('Excluir esta rotina e todas as suas tarefas?')">
                 @csrf
                 @method('DELETE')
                 <button type="submit" class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-red-200 px-3 py-2 text-red-700 hover:bg-red-50">

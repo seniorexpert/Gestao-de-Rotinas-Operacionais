@@ -39,6 +39,10 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('auditoria-geral', fn (User $usuario): bool => app(PermissoesAcesso::class)->gerenciaGeral($usuario));
         Gate::define('visualizar-modulo', fn (User $usuario, string $modulo): bool => app(PermissoesAcesso::class)->nivel($usuario, $modulo) >= PermissoesAcesso::VISUALIZAR);
         Gate::define('editar-modulo', fn (User $usuario, string $modulo): bool => app(PermissoesAcesso::class)->nivel($usuario, $modulo) >= PermissoesAcesso::EDITAR);
+        Gate::define('visualizar-cadastros', fn (User $usuario): bool => array_any(
+            ['rotinas', 'tarefas', 'ferramentas', 'locais'],
+            fn (string $modulo): bool => $usuario->can('visualizar-modulo', $modulo),
+        ));
         Gate::define('consultar-colaboradores', fn (User $usuario): bool => $usuario->can('editar-modulo', 'rotinas')
             || $usuario->can('editar-modulo', 'monitoramento'));
     }
