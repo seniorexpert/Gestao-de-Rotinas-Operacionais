@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\CadastroLocais;
 use App\Services\ConsultaRotinas;
 use App\Services\ExecucoesDiarias;
 use App\Services\VisibilidadeGrupos;
@@ -43,14 +44,17 @@ class RelatorioController extends Controller
         ]);
     }
 
-    public function locais(Request $request): View
+    public function locais(Request $request, CadastroLocais $cadastro): View
     {
         $usuario = $request->user();
 
         return view('relatorios.locais', [
             ...$this->consultaRotinas->unidadesParaCadastro($usuario),
             'locais' => $this->consultaRotinas->comUnidades('locais', $usuario, $this->consultaRotinas->catalogo('locais', $usuario)
-                ->orderBy('c.id_local')->get(['c.*'])),
+                ->leftJoin('locais_opcoes as comodo', 'comodo.id_opcao', '=', 'c.id_comodo')
+                ->leftJoin('locais_opcoes as leito', 'leito.id_opcao', '=', 'c.id_leito')
+                ->orderBy('c.local')->orderBy('c.id_local')->get(['c.*', 'comodo.nome as comodo', 'leito.nome as leito'])),
+            'opcoesLocais' => $usuario->can('editar-modulo', 'locais') ? $cadastro->opcoesDoFormulario($usuario) : null,
         ]);
     }
 

@@ -41,11 +41,12 @@
                 @php
                     $url = route('cadastros.'.$modulo);
                     $abrirModal = $editarProcessos && auth()->user()->can('editar-modulo', $modulo);
+                    $acaoCadastro = $modulo === 'locais' ? 'abrirModalLocal()' : 'openModal('.Js::from($modal).')';
                 @endphp
                 <div class="grid content-start gap-2">
                     <x-cartao-iniciar-processo :url="$url" :titulo="$nome" :descricao="$descricao" :icone="$icone"
                         :horizontal="true" :acao="$abrirModal ? 'Cadastrar' : 'Consultar'" :aria-controls="$abrirModal ? $modal : null"
-                        :onclick="$abrirModal ? 'event.preventDefault(); openModal('.Js::from($modal).')' : null" />
+                        :onclick="$abrirModal ? 'event.preventDefault(); '.$acaoCadastro : null" />
                     @if ($abrirModal)
                         <a href="{{ $url }}" class="w-fit text-sm font-semibold text-[#193b50] hover:underline">Consultar {{ $nome }}</a>
                     @endif
@@ -86,13 +87,11 @@
         window.addEventListener('click', function(e) {
             const taskModal = document.getElementById('taskModal');
             const ferramentaModal = document.getElementById('ferramentaModal');
-            const localModal = document.getElementById('localModal');
             const rotinaModal = document.getElementById('rotinaModal');
             const tarefaRotinaModal = document.getElementById('tarefaRotinaModal');
 
             if (e.target === taskModal) taskModal.classList.add('hidden');
             if (e.target === ferramentaModal) ferramentaModal.classList.add('hidden');
-            if (e.target === localModal) localModal.classList.add('hidden');
             if (e.target === rotinaModal) rotinaModal.classList.add('hidden');
             if (e.target === tarefaRotinaModal) tarefaRotinaModal.classList.add('hidden');
         });

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\AuditoriaService;
+use App\Services\CadastroLocais;
 use App\Services\ConsultaRotinas;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
@@ -18,11 +19,15 @@ class ProcessoController extends Controller
         return view('processos.index', $this->consultaRotinas->catalogos($request->user()));
     }
 
-    public function gestaoRotinas(Request $request): View
+    public function gestaoRotinas(Request $request, CadastroLocais $cadastro): View
     {
+        $usuario = $request->user();
+
         return view('processos.gestao-rotinas', [
-            ...$this->consultaRotinas->catalogos($request->user()),
-            'ferramentas' => $this->consultaRotinas->ferramentasParaCadastro($request->user()),
+            ...$this->consultaRotinas->catalogos($usuario),
+            'ferramentas' => $this->consultaRotinas->ferramentasParaCadastro($usuario),
+            'opcoesLocais' => $usuario->can('editar-modulo', 'processos') && $usuario->can('editar-modulo', 'locais')
+                ? $cadastro->opcoesDoFormulario($usuario) : null,
         ]);
     }
 

@@ -16,12 +16,25 @@
         'id' => $local->id_local,
         'nome' => $local->local ?? 'Sem nome',
         'ativo' => (bool) $local->status,
-        'campos' => ['Unidade' => $local->unidades->pluck('empresa')->join(', ') ?: 'Sem unidade'],
+        'campos' => [
+            'Unidade' => $local->unidades->pluck('empresa')->join(', ') ?: 'Sem unidade',
+            'Cômodo / Ambiente' => $local->comodo ?? '—',
+            'Número' => $local->numero ?? '—',
+            'Leito' => $local->leito ?? '—',
+        ],
         'edicao' => $podeEditar && $local->editavel ? [
             'id' => $local->id_local,
             'nome' => $local->local,
             'status' => (int) $local->status,
             'unidades' => $local->ids_empresas,
+            'estrutura' => $local->id_complexo === null ? null : [
+                'id_complexo' => $local->id_complexo,
+                'id_setor' => $local->id_setor,
+                'id_comodo' => $local->id_comodo,
+                'id_numero' => $local->id_leito !== null ? $local->id_quarto : $local->id_local,
+                'numero' => $local->numero,
+                'id_leito' => $local->id_leito,
+            ],
         ] : null,
     ]);
 @endphp
@@ -55,7 +68,7 @@
             </button>
         </div>
         @if ($podeEditar)
-            <button type="button" onclick="abrirModalNovo('localModal')" aria-haspopup="dialog" class="{{ $classeBotao }} w-full px-4 sm:col-span-2 lg:col-span-1 lg:w-auto">
+            <button type="button" onclick="abrirModalLocal()" aria-haspopup="dialog" class="{{ $classeBotao }} w-full px-4 sm:col-span-2 lg:col-span-1 lg:w-auto">
                 <i class="fa-solid fa-plus" aria-hidden="true"></i> Novo registro
             </button>
         @endif
@@ -65,10 +78,10 @@
         'idTabela' => 'tabelaLocais',
         'idCartoes' => 'cartoesLocais',
         'idMensagemVazia' => 'mensagemSemResultadoLocais',
-        'rotuloNome' => 'Local',
+        'rotuloNome' => 'Local geral',
         'rotuloLista' => 'Locais encontrados',
-        'colunas' => ['Unidade' => 'w-44'],
-        'larguraTabela' => 'min-w-[40rem]',
+        'colunas' => ['Unidade' => 'w-32', 'Cômodo / Ambiente' => 'w-36', 'Número' => 'w-20', 'Leito' => 'w-24'],
+        'larguraTabela' => 'min-w-[55rem]',
         'mensagemVazia' => $registros->isEmpty() ? 'Nenhum local cadastrado no momento.' : 'Nenhum local encontrado.',
     ])
 
@@ -88,46 +101,8 @@
 @endcan
 
 <script>
-    function openModal(modalId) {
-        const modal = document.getElementById(modalId);
-        if (modal) modal.classList.remove('hidden');
-    }
-
-    function closeModal(modalId) {
-        const modal = document.getElementById(modalId);
-        if (modal) modal.classList.add('hidden');
-    }
-
-    function abrirModalNovo(modalId) {
-        const form = document.querySelector(`#${modalId} form`) || document.getElementById('formLocal');
-        if (form) form.reset();
-
-        const inputId = document.getElementById('local_id');
-        if (inputId) inputId.value = '';
-
-        const titulo = document.getElementById('modalTituloLocal');
-        if (titulo) titulo.textContent = 'Novo local';
-
-        openModal(modalId);
-    }
-
     function abrirModalEdicao(dados) {
-        const formulario = document.querySelector('#localModal form');
-        preencherUnidadesCadastro(formulario, dados.unidades);
-        formulario.elements.status.value = dados.status;
-        const modalId = 'localModal';
-
-        const inputId = document.getElementById('local_id');
-        if (inputId) inputId.value = dados.id;
-
-        const inputNome = document.getElementById('nome_local');
-        if (inputNome) inputNome.value = dados.nome;
-
-        const titulo = document.getElementById('modalTituloLocal');
-        if (titulo) titulo.textContent = 'Editar local';
-
-        openModal(modalId);
+        abrirModalLocal(dados);
     }
-
 </script>
 @endsection

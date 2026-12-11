@@ -23,14 +23,14 @@ class CadastroCatalogo
      * @param  list<int|string>  $unidades
      * @param  list<int|string>  $ferramentas
      */
-    public function salvar(User $usuario, string $tabela, ?int $id, array $dados, array $unidades, string $recurso, array $ferramentas = []): void
+    public function salvar(User $usuario, string $tabela, ?int $id, array $dados, array $unidades, string $recurso, array $ferramentas = [], ?string $campoNome = null): int
     {
         $chave = ConsultaRotinas::CHAVES_CATALOGO[$tabela];
         $unidades = array_map('intval', $unidades);
         $ferramentas = array_map('intval', $ferramentas);
         $campo = $tabela === 'locais' ? 'id_empresa' : 'id_empresas';
 
-        DB::transaction(function () use ($usuario, $tabela, $chave, $id, $dados, $unidades, $campo, $recurso, $ferramentas): void {
+        return DB::transaction(function () use ($usuario, $tabela, $chave, $id, $dados, $unidades, $campo, $recurso, $ferramentas, $campoNome): int {
             $empresas = $this->consulta->empresas($usuario)->pluck('id_empresa')->map(fn ($id): int => (int) $id)->all();
             if (array_diff($unidades, $empresas) !== []) {
                 throw ValidationException::withMessages([$campo => 'Selecione apenas unidades às quais você tem acesso.']);
@@ -59,7 +59,7 @@ class CadastroCatalogo
                 $unidades = $atuais;
             }
             if (array_key_exists($recurso, $dados)) {
-                $this->impedirNomeDuplicado($tabela, $chave, $recurso, (string) $dados[$recurso], $id, $unidades);
+                $this->impedirNomeDuplicado($tabela, $chave, $recurso, (string) $dados[$recurso], $id, $unidades, $campoNome);
             }
             $ferramentasAtuais = [];
             if ($tabela === 'tarefas') {
@@ -109,6 +109,8 @@ class CadastroCatalogo
                 ($anterior === null ? 'Cadastro de ' : 'Edição de ').$recurso,
                 idEmpresa: count($unidades) === 1 ? $unidades[0] : null,
             );
+
+            return (int) $id;
         }, 3);
     }
 
@@ -161,9 +163,9 @@ class CadastroCatalogo
      *
      * @param  list<int>  $unidades
      */
-    private function impedirNomeDuplicado(string $tabela, string $chave, string $coluna, string $nome, ?int $id, array $unidades): void
+    private function impedirNomeDuplicado(string $tabela, string $chave, string $coluna, string $nome, ?int $id, array $unidades, ?string $campoNome): void
     {
-        $nomeNormalizado = $this->normalizarNome($nome);
+        $nomeNormalizado = self::normalizarNome($nome);
 
         $existente = DB::table($tabela.' as c')
             ->join($tabela.'_empresas as v', 'v.'.$chave, '=', 'c.'.$chave)
@@ -172,19 +174,19 @@ class CadastroCatalogo
             ->when($id !== null, fn ($consulta) => $consulta->where('c.'.$chave, '<>', $id))
             ->orderBy('e.empresa')
             ->get(['c.'.$coluna.' as nome', 'c.status', 'e.empresa'])
-            ->first(fn (object $registro): bool => $this->normalizarNome((string) $registro->nome) === $nomeNormalizado);
+            ->first(fn (object $registro): bool => self::normalizarNome((string) $registro->nome) === $nomeNormalizado);
 
         if ($existente) {
             ['campo' => $campo, 'existente' => $descricao, 'inativo' => $inativo] = self::NOMES[$tabela];
             $situacao = $existente->status ? '' : " ({$inativo}, reative o cadastro existente)";
 
             throw ValidationException::withMessages([
-                $campo => "Já existe {$descricao} \"{$existente->nome}\" na unidade {$existente->empresa}{$situacao}.",
+                ($campoNome ?? $campo) => "Já existe {$descricao} \"{$existente->nome}\" na unidade {$existente->empresa}{$situacao}.",
             ]);
         }
     }
 
-    private function normalizarNome(string $nome): string
+    public static function normalizarNome(string $nome): string
     {
         return Str::of($nome)->ascii()->lower()->squish()->toString();
     }
